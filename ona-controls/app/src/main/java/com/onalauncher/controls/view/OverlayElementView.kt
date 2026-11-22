@@ -90,7 +90,8 @@ class OverlayElementView(
         if (state.pressed[0] == down) return
         state.pressed[0] = down
         if (down) { buzz(); buttonPointer = dispatcher.newPointerId() }
-        element.bindings.forEach { dispatcher.press(it, down, element, buttonPointer) }
+        // distinct(): a repeated key (old or imported profiles) is still pressed only once
+        element.bindings.distinct().forEach { dispatcher.press(it, down, element, buttonPointer) }
         invalidate()
     }
 

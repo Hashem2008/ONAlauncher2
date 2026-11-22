@@ -103,4 +103,5 @@
     <string name="ona_overlay_width">Width</string>
     <string name="ona_overlay_height">Height</string>
     <string name="ona_overlay_color">Colour</string>
+    <string name="ona_overlay_key_twice">This key is already on this button (the same key twice is not allowed)</string>
 </resources>

@@ -512,6 +512,14 @@ ONA CONTROLS: USER'S OWN GENERALS LAYOUT + MOVE PACKAGE (2026-11-17)
 - Commit 62ed8c2: build SUCCESS; release ona-controls has ONA-Controls.apk, ONA-Controls-source.zip and
   Generals-my-layout.json. Layout NOT tested on a device.
 
+ONA CONTROLS 1.9: NO SAME KEY TWICE ON ONE BUTTON (2026-11-22)
+- User: key 1 = A and key 2 = A on one button counts as a double-press macro (cheat); block it.
+- ElementDialogs: BUTTON key spinners reject a key already picked on the same button (back to NONE +
+  toast ona_overlay_key_twice); applyTo keeps only distinct non-NONE keys for buttons.
+  OverlayElementView.setButton presses bindings.distinct() (old / imported profiles).
+  Rows / D-pad / stick unchanged (one key per cell / direction, not pressed together).
+- CI result: (filled after the build)
+
 STATUS / OPEN ITEMS (check these first)
 0. d036d58: CI run #23 SUCCESS (APK built). Ask the user for a new
    DeceasedCraft log: F3 must not say "Light updates disabled", log must say "bigcore: no LITTLE cores".

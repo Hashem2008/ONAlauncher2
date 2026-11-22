@@ -129,6 +129,26 @@ object ElementDialogs {
                 spinners.add(sp)
                 bindingBox.addView(row)
             }
+            // A button presses all its keys together: the same key twice (A + A) would be a double
+            // press macro, so a key that is already on this button cannot be picked again.
+            if (el.type == ElementType.BUTTON) {
+                spinners.forEachIndexed { i, sp ->
+                    sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                            val k = keys.getOrNull(pos) ?: return
+                            if (k == OverlayKey.NONE) return
+                            val taken = spinners.withIndex().any { (j, other) ->
+                                j != i && keys.getOrNull(other.selectedItemPosition) == k
+                            }
+                            if (taken) {
+                                sp.setSelection(keys.indexOf(OverlayKey.NONE).coerceAtLeast(0))
+                                android.widget.Toast.makeText(ctx, R.string.ona_overlay_key_twice, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        override fun onNothingSelected(p: AdapterView<*>?) = Unit
+                    }
+                }
+            }
         }
         val rowCount = Spinner(ctx).apply {
             adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, (1..12).map { it.toString() })
@@ -264,8 +284,13 @@ object ElementDialogs {
         if (spinners.isNotEmpty()) {
             val picked = spinners.map { keys[it.selectedItemPosition.coerceAtLeast(0)] }.toMutableList()
             // a button's second key is optional: drop a trailing NONE so the label stays clean
-            if (el.type == ElementType.BUTTON) while (picked.size > 1 && picked.last() == OverlayKey.NONE) picked.removeAt(picked.lastIndex)
-            el.bindings = picked
+            if (el.type == ElementType.BUTTON) {
+                // never the same key twice on one button (no double-press macro)
+                val unique = picked.filter { it != OverlayKey.NONE }.distinct().toMutableList()
+                el.bindings = if (unique.isEmpty()) mutableListOf(OverlayKey.NONE) else unique
+            } else {
+                el.bindings = picked
+            }
         }
         el.toggle = toggle.isChecked
         el.eightWay = eight.isChecked

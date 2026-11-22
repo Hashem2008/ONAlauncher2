@@ -103,4 +103,5 @@
     <string name="ona_overlay_width">العرض</string>
     <string name="ona_overlay_height">الطول</string>
     <string name="ona_overlay_color">اللون</string>
+    <string name="ona_overlay_key_twice">هذا الحرف موجود أصلاً على نفس الزر (ممنوع نفس الحرف مرتين)</string>
 </resources>
