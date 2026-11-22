@@ -518,7 +518,7 @@ ONA CONTROLS 1.9: NO SAME KEY TWICE ON ONE BUTTON (2026-11-22)
   toast ona_overlay_key_twice); applyTo keeps only distinct non-NONE keys for buttons.
   OverlayElementView.setButton presses bindings.distinct() (old / imported profiles).
   Rows / D-pad / stick unchanged (one key per cell / direction, not pressed together).
-- CI result: (filled after the build)
+- Commit 3192b76: ona_controls.yml run 45065195411 SUCCESS, release ona-controls = 1.9. NOT tested on a device.
 
 STATUS / OPEN ITEMS (check these first)
 0. d036d58: CI run #23 SUCCESS (APK built). Ask the user for a new
