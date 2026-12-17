@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070818">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>VOID BETRAYAL</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛰️</text></svg>">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- animated space background for menus -->
+  <canvas id="bg-canvas"></canvas>
+
+  <!-- ===================== MAIN MENU ===================== -->
+  <div id="screen-menu" class="screen">
+    <header class="topbar">
+      <div class="tb-left">
+        <span class="tb-icon">🛰️</span>
+        <span id="status-dot" class="status-dot off"></span>
+        <span id="top-name" class="tb-name"></span>
+        <span id="top-level" class="tb-chip"></span>
+        <span id="top-coins" class="tb-chip gold"></span>
+      </div>
+      <button id="btn-friends" class="btn friends">FRIENDS</button>
+    </header>
+    <div class="menu-layout">
+      <aside class="menu-left">
+        <div class="logo"><span>VOID</span><b>BETRAYAL</b></div>
+        <nav id="side-menu" class="side-menu"></nav>
+        <div class="version">v1.0.2 (build 2026.12)</div>
+      </aside>
+      <main class="menu-panel">
+        <div id="panel-head" class="panel-head"></div>
+        <div id="panel-body" class="panel-body"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ===================== ONLINE LOBBY ===================== -->
+  <div id="screen-lobby" class="screen hidden"></div>
+
+  <!-- ===================== GAME ===================== -->
+  <div id="game-layer" class="hidden">
+    <canvas id="game-canvas"></canvas>
+    <div id="hud">
+      <div id="task-list" class="task-list"></div>
+      <div class="hud-tr">
+        <button id="btn-map" class="hud-round" title="Map">🗺</button>
+        <button id="btn-pause" class="hud-round" title="Menu">⚙</button>
+      </div>
+      <div id="sab-banner" class="sab-banner hidden"></div>
+      <div id="hns-timer" class="hidden"></div>
+      <div id="vent-arrows"></div>
+      <div class="hud-br">
+        <button id="btn-sab" class="act sab hidden"><b>⚠</b><span></span></button>
+        <button id="btn-vent" class="act vent hidden"><b>🕳</b><span></span></button>
+        <button id="btn-kill" class="act kill hidden"><b>🔪</b><span></span><i id="kill-cd" class="cd"></i></button>
+        <button id="btn-report" class="act report"><b>📢</b><span></span></button>
+        <button id="btn-use" class="act use"><b>✋</b><span></span></button>
+      </div>
+      <div id="joystick" class="joystick hidden"><div id="joy-knob" class="joy-knob"></div></div>
+    </div>
+    <!-- full map / sabotage map -->
+    <div id="map-panel" class="game-panel hidden">
+      <div class="gp-head"><span id="map-title"></span><button class="icon-btn close-x">✕</button></div>
+      <div id="sab-buttons" class="sab-buttons"></div>
+      <canvas id="map-canvas" class="gp-canvas"></canvas>
+    </div>
+    <div id="cams-panel" class="game-panel hidden">
+      <div class="gp-head"><span id="cams-title"></span><button class="icon-btn close-x">✕</button></div>
+      <canvas id="cams-canvas" class="gp-canvas"></canvas>
+    </div>
+    <div id="admin-panel" class="game-panel hidden">
+      <div class="gp-head"><span id="admin-title"></span><button class="icon-btn close-x">✕</button></div>
+      <canvas id="admin-canvas" class="gp-canvas"></canvas>
+    </div>
+    <div id="meeting" class="hidden"></div>
+  </div>
+
+  <!-- overlays and dialogs -->
+  <div id="overlay" class="overlay hidden"></div>
+  <div id="task-modal" class="task-modal hidden"></div>
+  <div id="modal" class="modal hidden"></div>
+  <div id="toast"></div>
+
+  <!-- Socket.io client is served by the Node server; without it the game still runs (local practice) -->
+  <script src="/socket.io/socket.io.js" onerror="console.warn('No server: local practice only')"></script>
+  <script src="js/shared/map.js"></script>
+  <script src="js/shared/core.js"></script>
+  <script src="js/shared/bots.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/avatar.js"></script>
+  <script src="js/tasks.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

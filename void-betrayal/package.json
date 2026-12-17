@@ -1,0 +1,19 @@
+{
+  "name": "void-betrayal",
+  "version": "1.0.0",
+  "description": "VOID BETRAYAL - real-time 2D social deduction game in space (Arabic + English)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node tests/sim.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

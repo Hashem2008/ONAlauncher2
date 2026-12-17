@@ -358,3 +358,13 @@ tools/physx4-android/build.sh, .github/workflows/build.yml
 - القاعدة: ممنوع نطفي أو نحذف أي مود، بس نخليه يشتغل.
 - أول شي بالجلسة الجديدة: تأكد إن خطوة بناء PhysX نجحت بالـ CI، وجرّب على الجوال وابعت اللوقات.
 - بعد كل بناء لازم يتحدّث هذا الملف.
+
+==============================================
+SIDE PROJECT (2026-12-17, branch claude/magical-fermi-a7s1nm): void-betrayal/
+- Separate web game, NOT part of the Android launcher. Gradle/CI do not touch it (commit is [skip ci]).
+- Original space social-deduction game (Node + Express + Socket.io, Canvas client, AR/EN).
+- Run: cd void-betrayal && npm install && npm start  (http://localhost:3000). Test: npm test.
+- Checked: npm test = ALL OK (8 bot-only games end), Playwright run of menus, local game, minigames,
+  meeting/vote/eject, online create + join by code + bots = no page errors.
+- Next if asked: more maps, server-side accounts (storage.js is the only persistence point).
+بالعربي: لعبة ويب منفصلة بمجلد void-betrayal، ما إلها علاقة بالانشر. تشغيل: npm install ثم npm start.
