@@ -41,15 +41,15 @@
   </div>
 
   <!-- ===================== ONLINE LOBBY ===================== -->
-  <div id="screen-lobby" class="screen hidden"></div>
 
   <!-- ===================== GAME ===================== -->
   <div id="game-layer" class="hidden">
     <canvas id="game-canvas"></canvas>
     <div id="hud">
-      <div id="task-list" class="task-list"></div>
+      <div id="task-list" class="task-list game-only"></div>
+      <div id="lobby-hud" class="lobby-only"></div>
       <div class="hud-tr">
-        <button id="btn-map" class="hud-round" title="Map">🗺</button>
+        <button id="btn-map" class="hud-round game-only" title="Map">🗺</button>
         <button id="btn-pause" class="hud-round" title="Menu">⚙</button>
       </div>
       <div id="sab-banner" class="sab-banner hidden"></div>
@@ -59,7 +59,7 @@
         <button id="btn-sab" class="act sab hidden"><b>⚠</b><span></span></button>
         <button id="btn-vent" class="act vent hidden"><b>🕳</b><span></span></button>
         <button id="btn-kill" class="act kill hidden"><b>🔪</b><span></span><i id="kill-cd" class="cd"></i></button>
-        <button id="btn-report" class="act report"><b>📢</b><span></span></button>
+        <button id="btn-report" class="act report game-only"><b>📢</b><span></span></button>
         <button id="btn-use" class="act use"><b>✋</b><span></span></button>
       </div>
       <div id="joystick" class="joystick hidden"><div id="joy-knob" class="joy-knob"></div></div>

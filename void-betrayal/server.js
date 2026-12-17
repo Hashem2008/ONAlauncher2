@@ -133,7 +133,7 @@ io.on('connection', (socket) => {
   });
   socket.on('room:start', (d, ack) => {
     const r = room();
-    const res = (!r || !isHost()) ? { ok: false, err: 'notHost' } : r.game.phase !== 'lobby' ? { ok: false, err: 'started' } : r.game.start();
+    const res = (!r || !isHost()) ? { ok: false, err: 'notHost' } : r.game.phase !== 'lobby' ? { ok: false, err: 'started' } : r.game.beginCountdown();
     if (typeof ack === 'function') ack(res);
   });
 
@@ -145,6 +145,7 @@ io.on('connection', (socket) => {
     r.game.action(socket.id, msg.type, msg.data || {});
   });
 
+  socket.on('png', (d, ack) => { if (typeof ack === 'function') ack(Date.now()); }); // PING in the dropship
   socket.on('disconnect', () => leaveRoom(socket));
 });
 

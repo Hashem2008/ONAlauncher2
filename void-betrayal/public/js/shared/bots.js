@@ -95,12 +95,28 @@
       const g = this.g, p = this.me();
       if (!p) return;
       if (g.phase === 'meeting') return this.meetingUpdate(dt);
+      if (g.phase === 'lobby') return this.lobbyWander(dt);
+      if (g.phase === 'playing' && g.intro > 0) { p.moving = false; return; }
       if (g.phase !== 'playing') { this.path = null; p.moving = false; this.voteAt = null; this.chatPlan = []; return; }
       this.observe();
       if (p.inVent) { this.wait -= dt; if (this.wait <= 0) { if (Math.random() < 0.5) { const v = g.map.ventById[p.inVent]; this.act('vent', { act: 'move', to: pick(v.links) }); this.wait = rnd(0.6, 1.4); if (Math.random() < 0.6) this.act('vent', { act: 'exit' }); } else this.act('vent', { act: 'exit' }); this.path = null; } return; }
       if (this.wait > 0) { this.wait -= dt; p.moving = false; if (this.wait <= 0) this.onWaitDone(); return; }
       if (p.role === 'traitor' && p.alive) this.traitorThink(dt); else this.crewThink(dt);
       this.step(dt);
+    }
+
+    /** Pre-game dropship: stroll between random spots, pause, sometimes look at the laptop. */
+    lobbyWander(dt) {
+      const g = this.g, p = this.me(), L = VBCore.VBMap.lobby;
+      if (this.wait > 0) { this.wait -= dt; p.moving = false; return; }
+      if (!this.lobbyGoal || Math.hypot(this.lobbyGoal.x - p.x, this.lobbyGoal.y - p.y) < 12) {
+        if (this.lobbyGoal) { this.lobbyGoal = null; this.wait = rnd(1.5, 5); return; }
+        this.lobbyGoal = Math.random() < 0.15 ? { x: L.laptop.x + rnd(-30, 30), y: L.laptop.y + 80 } : L.randomPoint();
+      }
+      const sp = BASE_SPEED * L.scale * 0.55 * dt, dx = this.lobbyGoal.x - p.x, dy = this.lobbyGoal.y - p.y, d = Math.hypot(dx, dy);
+      const np = L.move(p.x, p.y, dx / d * Math.min(sp, d), dy / d * Math.min(sp, d), R);
+      if (Math.hypot(np.x - p.x, np.y - p.y) < sp * 0.2) { this.lobbyGoal = null; this.wait = rnd(0.5, 2); }
+      p.x = np.x; p.y = np.y; p.dir = dx < 0 ? -1 : 1; p.moving = true; p.lastMove = g.time;
     }
 
     observe() {
@@ -185,6 +201,8 @@
         else if (Math.random() < 0.45) part = 'A';
         this.sabRole = { kind: sab.kind, part, t: g.sabStamp };
       }
+      // nobody fixed lights/comms for a while (few crew left): everybody goes
+      if (!this.sabRole.part && sab.t0 != null && g.time - sab.t0 > 20) this.sabRole.part = 'A';
       const part = this.sabRole.part;
       if (!part) return false;
       if (sab.kind === 'o2' && sab[part]) { const other = part === 'A' ? 'B' : 'A'; if (sab[other]) return false; this.sabRole.part = other; return true; }

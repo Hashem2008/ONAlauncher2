@@ -101,11 +101,12 @@
         color: this.freeColor(prof.color),
         cos: { hat: prof.hat || 'none', skin: prof.skin || 'none', visor: prof.visor || 'cyan', pet: prof.pet || 'none' },
         level: prof.level || 1,
-        x: this.map.button.x, y: this.map.button.y + 200, dir: 1, moving: false, alive: true, role: 'crew',
+        x: 0, y: 0, dir: 1, moving: false, alive: true, role: 'crew',
         tasks: [], killCd: 0, inVent: null, ventCd: 0, emergencies: 0, tp: 0, scanning: false, lastMove: 0,
         lastChat: -9, ejected: false, st: null
       };
       this.players.set(id, p);
+      this.toLobbySpot(p);
       if (!this.hostId || !this.players.has(this.hostId)) this.hostId = id;
       if (this.phase !== 'lobby') { p.alive = false; p.spectator = true; } // joined mid-game: spectate
       return p;
@@ -150,6 +151,7 @@
       });
       this.placeAround(list);
       this.phase = 'playing';
+      this.intro = 7.5; // cinematic role reveal: nobody moves until it ends
       this.btnCd = 15;
       this.sabCd = 12;
       if (hns) this.hns = { timer: 150 + list.length * 6 };
@@ -163,10 +165,22 @@
         p.x = b.x + Math.cos(a) * 170; p.y = b.y + Math.sin(a) * 150; p.tp++; p.moving = false;
       });
     }
+    toLobbySpot(p) {
+      const L = VBMap.lobby, pt = L.randomPoint();
+      p.x = pt.x; p.y = pt.y; p.tp++; p.moving = false;
+    }
+    /** Host pressed START: 5 second countdown in the dropship, then start(). */
+    beginCountdown(opts) {
+      if (this.phase !== 'lobby' || this.countdown != null) return { ok: false, err: 'started' };
+      if (!(opts && opts.freeplay) && this.players.size < this.minPlayers()) return { ok: false, err: 'notEnough' };
+      this.countdown = 5; this.startOpts = opts || {};
+      this.emit('all', 'countdown', {});
+      return { ok: true };
+    }
     toLobby() {
       this.resetRound();
-      this.phase = 'lobby';
-      for (const p of this.players.values()) { p.alive = true; p.role = 'crew'; p.tasks = []; p.inVent = null; p.spectator = false; p.tp++; }
+      this.phase = 'lobby'; this.countdown = null;
+      for (const p of this.players.values()) { p.alive = true; p.role = 'crew'; p.tasks = []; p.inVent = null; p.spectator = false; this.toLobbySpot(p); }
       this.emit('all', 'lobby', {});
     }
 
@@ -193,6 +207,13 @@
     // ---------------- main loop ----------------
     tick(dt) {
       this.time += dt;
+      if (this.phase === 'lobby' && this.countdown != null) {
+        if (this.players.size < this.minPlayers() && !(this.startOpts && this.startOpts.freeplay)) { this.countdown = null; this.emit('all', 'countdownStop', {}); return; }
+        this.countdown -= dt;
+        if (this.countdown <= 0) { this.countdown = null; const r = this.start(this.startOpts); if (!r.ok) this.emit('all', 'countdownStop', {}); }
+        return;
+      }
+      if (this.phase === 'playing' && this.intro > 0) { this.intro -= dt; return; }
       if (this.phase === 'playing') {
         for (const p of this.players.values()) {
           if (p.killCd > 0 && !p.inVent) p.killCd = Math.max(0, p.killCd - dt);
@@ -271,13 +292,21 @@
       if (!p) return;
       d = d || {};
       const fn = this['a_' + type];
+      if (this.phase === 'playing' && this.intro > 0 && type !== 'chat') return;
       if (typeof fn === 'function') return fn.call(this, p, d);
     }
 
     a_move(p, d) {
-      if (this.phase !== 'playing' || p.inVent || p.spectator) return;
       const x = +d.x, y = +d.y;
       if (!isFinite(x) || !isFinite(y)) return;
+      if (this.phase === 'lobby') { // walking around the dropship
+        const L = VBMap.lobby, dt = Math.max(0.03, this.time - p.lastMove);
+        p.lastMove = this.time;
+        if (Math.hypot(x - p.x, y - p.y) > BASE_SPEED * L.scale * dt * 1.6 + 40 || !L.canStand(x, y, R * 0.7)) { p.tp++; return; }
+        p.x = x; p.y = y; p.dir = d.dir < 0 ? -1 : 1; p.moving = !!d.moving;
+        return;
+      }
+      if (this.phase !== 'playing' || p.inVent || p.spectator) return;
       const dt = Math.max(0.03, this.time - p.lastMove);
       p.lastMove = this.time;
       const maxd = BASE_SPEED * this.settings.speed * dt * 1.6 + 40;
@@ -420,7 +449,7 @@
         return;
       }
       if (this.sab || this.sabCd > 0 || !this.map.sabotage[kind]) return;
-      this.sab = { kind, timer: (kind === 'reactor' || kind === 'o2') ? 45 : null, A: false, B: false, holders: { A: [], B: [] }, code: String(10000 + Math.floor(Math.random() * 89999)) };
+      this.sab = { kind, timer: (kind === 'reactor' || kind === 'o2') ? 45 : null, A: false, B: false, holders: { A: [], B: [] }, t0: this.time, code: String(10000 + Math.floor(Math.random() * 89999)) };
       this.emit('all', 'sabotage', { kind });
     }
     a_fix(p, d) {
@@ -478,7 +507,8 @@
           host: p.id === this.hostId, spec: !!p.spectator
         });
       }
-      const v = { phase: this.phase, code: this.roomCode || null, you: pid, host: this.hostId, settings: this.settings, players, t: this.time };
+      const v = { phase: this.phase, code: this.roomCode || null, you: pid, host: this.hostId, settings: this.settings, players, t: this.time,
+        countdown: this.countdown, intro: this.phase === 'playing' ? this.intro : 0, minPlayers: this.minPlayers() };
       if (this.phase === 'lobby' || ended) v.lobbyChat = this.lobbyChat.slice(-40);
       if (me) {
         v.me = {
@@ -516,5 +546,5 @@
     }
   }
 
-  return { Game, COLORS, COLOR_HEX, DEFAULTS, R, BASE_SPEED, BASE_VISION, USE_DIST, dist };
+  return { VBMap, Game, COLORS, COLOR_HEX, DEFAULTS, R, BASE_SPEED, BASE_VISION, USE_DIST, dist };
 });

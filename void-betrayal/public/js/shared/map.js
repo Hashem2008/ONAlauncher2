@@ -124,8 +124,8 @@
     { t: 'rect', x: 340, y: 1600, w: 70, h: 120, c: '#8fd0f0' }, { t: 'rect', x: 450, y: 1600, w: 70, h: 120, c: '#8fd0f0' },
     { t: 'rect', x: 560, y: 1600, w: 70, h: 120, c: '#8fd0f0' }, { t: 'rect', x: 670, y: 1600, w: 70, h: 120, c: '#8fd0f0' },
     { t: 'rect', x: 1230, y: 1700, w: 70, h: 200, c: '#8a7030' }, { t: 'rect', x: 1350, y: 1700, w: 70, h: 200, c: '#8a7030' },
-    { t: 'rect', x: 1900, y: 1650, w: 120, h: 120, c: '#6b5a3a' }, { t: 'rect', x: 2040, y: 1680, w: 90, h: 90, c: '#7b6a48' },
-    { t: 'rect', x: 1950, y: 1820, w: 150, h: 110, c: '#5d5038' }, { t: 'rect', x: 2160, y: 1850, w: 100, h: 100, c: '#6b5a3a' },
+    { t: 'rect', x: 1900, y: 1650, w: 120, h: 120, c: '#6b5a3a', crate: true }, { t: 'rect', x: 2040, y: 1680, w: 90, h: 90, c: '#7b6a48', crate: true },
+    { t: 'rect', x: 1950, y: 1820, w: 150, h: 110, c: '#5d5038', crate: true }, { t: 'rect', x: 2160, y: 1850, w: 100, h: 100, c: '#6b5a3a', crate: true },
     { t: 'circle', x: 2825, y: 1775, r: 80, c: '#3d8bd6', glow: true },
     { t: 'circle', x: 2225, y: 2340, r: 70, c: '#6a5094' },
     { t: 'circle', x: 2800, y: 400, r: 85, c: '#7a3a4b' }
@@ -234,7 +234,7 @@
       if (this._nav) return this._nav;
       const cell = 30, cols = Math.ceil(W / cell), rows = Math.ceil(H / cell), grid = new Uint8Array(cols * rows);
       for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++)
-        grid[j * cols + i] = this.canStand(i * cell + cell / 2, j * cell + cell / 2, 20) ? 1 : 0;
+        grid[j * cols + i] = this.canStand(i * cell + cell / 2, j * cell + cell / 2, 24) ? 1 : 0;
       this._nav = { cell, cols, rows, grid };
       return this._nav;
     }
@@ -285,6 +285,27 @@
     }
   }
 
+  // ---------- Pre-game dropship (coordinates = pixels of assets/lobby_bg.png, from blender/make_assets.py) ----------
+  const LOBBY = {"w": 1600, "h": 1100, "rects": [{"x": 411.9, "y": 381.9, "w": 776.1999999999999, "h": 507.30000000000007}, {"x": 95.5, "y": 685.5, "w": 310.5, "h": 203.70000000000005}, {"x": 1194.0, "y": 685.5, "w": 310.5, "h": 203.70000000000005}], "obstacles": [{"x": 334.3, "y": 789.3, "r": 88.8}, {"x": 1277.6, "y": 765.4, "r": 96.2}, {"x": 274.6, "y": 613.6, "r": 55.5}, {"x": 585.1, "y": 565.6, "r": 62}, {"x": 1026.9, "y": 557.6, "r": 62}], "laptop": {"x": 585.1, "y": 565.6}, "console": {"x": 1026.9, "y": 557.6}, "spawn": {"x": 800.0, "y": 661.5}, "unit": 119.4, "scale": 1.45};
+  class LobbyMap {
+    constructor(d) { Object.assign(this, d); }
+    isOpen(x, y) {
+      if (!this.rects.some(r => inRect(r, x, y))) return false;
+      for (const o of this.obstacles) if (Math.hypot(x - o.x, (y - o.y) * 1.4) < o.r) return false;
+      return true;
+    }
+    randomPoint() {
+      for (let i = 0; i < 50; i++) {
+        const r = this.rects[Math.random() * this.rects.length | 0], x = r.x + Math.random() * r.w, y = r.y + Math.random() * r.h;
+        if (this.canStand(x, y, 30)) return { x, y };
+      }
+      return { x: this.spawn.x, y: this.spawn.y };
+    }
+  }
+  LobbyMap.prototype.canStand = StationMap.prototype.canStand;
+  LobbyMap.prototype.move = StationMap.prototype.move;
+  const lobby = new LobbyMap(LOBBY);
+
   const LIST = [
     { id: 'aurora', ar: 'محطة أورورا', en: 'Aurora Station', icon: '🛰️' },
     { id: 'aurora_m', ar: 'أورورا المعكوسة', en: 'Aurora Mirror', icon: '🪞' }
@@ -296,5 +317,5 @@
     return cache[id];
   }
 
-  return { get, list: LIST, W, H };
+  return { get, list: LIST, W, H, lobby };
 });

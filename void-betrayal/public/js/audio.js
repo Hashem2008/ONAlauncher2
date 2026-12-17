@@ -45,7 +45,27 @@ const Sfx = (() => {
     src.connect(f); f.connect(g); g.connect(sfxGain); src.start(t0);
   }
 
+  /** Noise with a slow attack (for the "shhh" and swells). */
+  function swellNoise(dur, freq, gain, type, attack) {
+    if (!ctx) return;
+    const t0 = ctx.currentTime, len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = buf; f.type = type || 'highpass'; f.frequency.value = freq; f.Q.value = 0.7;
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + (attack || dur * 0.3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(sfxGain); src.start(t0);
+  }
+
   const S = {
+    // cinematic role reveal
+    shhh() { swellNoise(1.5, 3200, 0.35, 'highpass', 0.35); swellNoise(1.5, 5200, 0.18, 'bandpass', 0.5); tone(48, 2.2, 'sine', 0.35, 0, 38); },
+    revealCrew() { [196, 247, 294, 392].forEach((f, i) => tone(f, 2.6, 'triangle', 0.09, i * 0.06)); tone(784, 1.8, 'sine', 0.06, 0.3); swellNoise(1.2, 1800, 0.12, 'bandpass', 0.15); tone(65, 2.5, 'sine', 0.3); },
+    revealTraitor() { tone(55, 2.8, 'sawtooth', 0.22, 0, 35); tone(82, 2.4, 'square', 0.08, 0.05); noise(0.5, 180, 0.8, 0, 0.6); for (let i = 0; i < 9; i++) noise(0.05, 3000 + Math.random() * 4000, 0.25, 0.15 + Math.random() * 1.6, 3); },
+    crackle() { for (let i = 0; i < 4; i++) noise(0.04, 3500 + Math.random() * 3000, 0.2, i * 0.05, 4); },
+    count() { tone(880, 0.12, 'square', 0.12); tone(440, 0.3, 'sine', 0.15); },
+    countGo() { tone(1320, 0.5, 'square', 0.12); tone(660, 0.7, 'triangle', 0.18); },
     click() { tone(880, 0.06, 'square', 0.08); },
     hover() { tone(1200, 0.03, 'sine', 0.03); },
     step() { noise(0.05, 300 + Math.random() * 200, 0.06, 0, 2); },

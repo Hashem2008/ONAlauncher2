@@ -15,6 +15,22 @@ for (const m of VBMap.list) {
   map.rooms.forEach(r => check(map.findPath(map.button.x, map.button.y + 150, r.x + r.w / 2, r.y + r.h / 2), `${m.id} room ${r.id} unreachable`));
 }
 
+// dropship lobby: bots wander without leaving the floor, countdown starts the game, intro locks movement
+{
+  const g = new Game({}); const b = new BotManager(g, 'en');
+  for (let i = 0; i < 6; i++) b.addBot();
+  for (let i = 0; i < 600; i++) { g.tick(1 / 30); b.update(1 / 30); }
+  check([...g.players.values()].every(p => VBMap.lobby.isOpen(p.x, p.y)), 'lobby: bot outside dropship floor');
+  check(g.beginCountdown().ok && g.phase === 'lobby', 'lobby: countdown');
+  for (let i = 0; i < 160; i++) { g.tick(1 / 30); b.update(1 / 30); }
+  check(g.phase === 'playing' && g.intro > 0, 'lobby: start after countdown');
+  const p = [...g.players.values()][0], x = p.x;
+  for (let i = 0; i < 60; i++) { g.tick(1 / 30); b.update(1 / 30); }
+  check(p.x === x, 'lobby: moved during intro');
+  g.toLobby();
+  check([...g.players.values()].every(q => VBMap.lobby.isOpen(q.x, q.y)), 'lobby: back to dropship');
+}
+
 const results = {};
 for (let run = 0; run < 8; run++) {
   const mode = run % 4 === 3 ? 'hns' : 'classic';

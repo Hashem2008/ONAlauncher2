@@ -23,6 +23,17 @@ const Play = (() => {
   const stars = Array.from({ length: 220 }, () => ({ x: Math.random(), y: Math.random(), z: 0.2 + Math.random() * 0.8 }));
   let ui = { mapOpen: false, camsOpen: false, adminOpen: false, sabMap: false, myVote: null, select: null, chatSeen: 0, meetingBuilt: false };
 
+  // ------------------------------------------------------------------ Blender assets (blender/make_assets.py)
+  const IMG = {};
+  ['lobby_bg', 'laptop', 'console', 'crate', 'table', 'floor', 'wall'].forEach(n => { const i = new Image(); i.src = 'assets/' + n + '.png'; IMG[n] = i; });
+  const ready = (i) => i && i.complete && i.naturalWidth > 0;
+  const pats = {};
+  function pattern(ctx, name) {
+    if (!ready(IMG[name])) return null;
+    if (!pats[name]) pats[name] = ctx.createPattern(IMG[name], 'repeat');
+    return pats[name];
+  }
+
   // ------------------------------------------------------------------ sessions
   class LocalSession {
     constructor(cfg) {
@@ -33,10 +44,19 @@ const Play = (() => {
       for (let i = 0; i < cfg.bots; i++) this.bots.addBot();
       this.freeplay = !!cfg.freeplay;
       this.g.freeplay = this.freeplay;
-      const res = this.g.start({ forceRole: cfg.role && cfg.role !== 'random' ? { id: 'me', role: cfg.role } : null, freeplay: cfg.freeplay });
-      this.ok = res.ok;
+      this.startOpts = { forceRole: cfg.role && cfg.role !== 'random' ? { id: 'me', role: cfg.role } : null, freeplay: cfg.freeplay };
+      // practice starts right away; a normal local match waits in the dropship until you press START
+      if (this.freeplay) this.ok = this.g.start(this.startOpts).ok;
+      else { this.ok = true; this.g.autoLobby = true; }
+      this.ping = 0;
     }
     send(type, d) { this.g.action(this.id, type, d); }
+    startGame() { const r = this.g.beginCountdown(this.startOpts); return Promise.resolve(r); }
+    addBot() { if (this.g.phase === 'lobby' && this.g.players.size < this.g.settings.maxPlayers) this.bots.addBot(); }
+    removeBot(id) { if (this.g.phase === 'lobby') this.bots.removeBot(id); }
+    kick() {}
+    setSettings(s) { if (this.g.phase !== 'lobby') return; this.g.applySettings(s); while (this.g.players.size > this.g.settings.maxPlayers && this.bots.brains.size) this.bots.removeBot(); }
+    backToLobby() { if (this.g.phase === 'ended') this.g.toLobby(); }
     update(dt) {
       // fixed small steps keep the simulation stable on slow frames
       let left = Math.min(dt, 0.1);
@@ -52,10 +72,19 @@ const Play = (() => {
       this.onView = (v) => { view = v; };
       this.onEvt = (e) => onEvent(e);
       socket.on('view', this.onView); socket.on('evt', this.onEvt);
+      this.ping = 0;
+      const png = () => { const t0 = performance.now(); socket.timeout(3000).emit('png', 0, (err) => { if (!err) this.ping = Math.round(performance.now() - t0); }); };
+      png(); this.pingT = setInterval(png, 2000);
     }
     send(type, d) { this.socket.emit('game:action', { type, data: d }); }
+    startGame() { return Net.ask('room:start', {}); }
+    addBot() { this.socket.emit('room:addBot'); }
+    removeBot(id) { this.socket.emit('room:removeBot', id); }
+    kick(id) { this.socket.emit('room:kick', id); }
+    setSettings(s) { this.socket.emit('room:settings', s); }
+    backToLobby() {}
     update() {}
-    leave() { this.socket.off('view', this.onView); this.socket.off('evt', this.onEvt); this.socket.emit('room:leave'); }
+    leave() { clearInterval(this.pingT); this.socket.off('view', this.onView); this.socket.off('evt', this.onEvt); this.socket.emit('room:leave'); }
   }
   function gameProfile() { const p = Store.p; return { name: p.name, color: p.color, hat: p.hat, skin: p.skin, visor: p.visor, pet: p.pet, level: p.level }; }
 
@@ -105,8 +134,10 @@ const Play = (() => {
       map = VBMap.get(v.settings.map);
       if (v.phase !== lastPhase) onPhase(v.phase, lastPhase);
       if (v.phase === 'lobby') {
-        lobbyT -= dt;
-        if (lobbyT <= 0) { UI.renderLobby(v); lobbyT = 0.25; }
+        updateMe(dt, v);
+        interpolate(dt, v);
+        renderDropship(dt, v, now / 1000);
+        updateLobbyHud(v);
       } else {
         updateMe(dt, v);
         interpolate(dt, v);
@@ -119,8 +150,10 @@ const Play = (() => {
   }
   function onPhase(ph, prev) {
     lastPhase = ph;
-    if (ph === 'lobby') { UI.showScreen('lobby'); $('overlay').classList.add('hidden'); $('meeting').classList.add('hidden'); Sfx.setAlarm(false); return; }
     UI.showScreen('game');
+    $('game-layer').classList.toggle('lobby-mode', ph === 'lobby');
+    if (ph === 'lobby') { Tasks.close(); closePanels(); me.tp = -1; Object.keys(disp).forEach(k => delete disp[k]); if (prev !== 'ended' || !$('overlay').querySelector('.end')) $('overlay').classList.add('hidden'); $('meeting').classList.add('hidden'); Sfx.setAlarm(false); lobbyHud.built = false; return; }
+    closeLobbyPanels();
     if (ph === 'meeting') { Tasks.close(); closePanels(); ui.meetingBuilt = false; ui.myVote = null; ui.select = null; ui.chatSeen = 0; $('meeting').classList.remove('hidden'); Sfx.setAlarm(false); }
     else $('meeting').classList.add('hidden');
     if (ph === 'eject') showEject();
@@ -147,6 +180,8 @@ const Play = (() => {
       case 'taskDone': Sfx.play(d.done ? 'task' : 'taskStep'); if (d.done) UI.toast('✔ ' + t('tasksDone')); break;
       case 'end': Sfx.setAlarm(false); Tasks.close(); closePanels(); showEnd(d); break;
       case 'lobby': break;
+      case 'countdown': lobbyHud.lastCount = null; break;
+      case 'countdownStop': UI.toast(t('notEnoughPlayers')); break;
       case 'kicked': UI.toast(t('kicked')); leaveToMenu(); break;
     }
   }
@@ -159,7 +194,11 @@ const Play = (() => {
     if (k.ArrowLeft || k.KeyA) x -= 1; if (k.ArrowRight || k.KeyD) x += 1;
     if (k.ArrowUp || k.KeyW) y -= 1; if (k.ArrowDown || k.KeyS) y += 1;
     if (input.joy.active) { x += input.joy.x; y += input.joy.y; }
-    if (input.touchTarget) { const dx = input.touchTarget.x - W / 2, dy = input.touchTarget.y - H / 2, d = Math.hypot(dx, dy); if (d > 25) { x += dx / d; y += dy / d; } }
+    if (input.touchTarget) {
+      // in the dropship the camera is fixed, so steer from where the player is drawn
+      const lob = view && view.phase === 'lobby', ox = lob ? lobbyCam.ox + me.x * lobbyCam.s : W / 2, oy = lob ? lobbyCam.oy + me.y * lobbyCam.s : H / 2;
+      const dx = input.touchTarget.x - ox, dy = input.touchTarget.y - oy, d = Math.hypot(dx, dy); if (d > 25) { x += dx / d; y += dy / d; }
+    }
     const m = Math.hypot(x, y);
     if (m > 1) { x /= m; y /= m; }
     return { x, y };
@@ -168,19 +207,21 @@ const Play = (() => {
     const vm = v.me;
     if (!vm) return;
     if (vm.tp !== me.tp) { me.tp = vm.tp; me.x = vm.x; me.y = vm.y; }
-    const canMove = v.phase === 'playing' && !vm.vent && !Tasks.isOpen() && !ui.camsOpen && !ui.adminOpen && !vm.spec && overlayLock <= performance.now();
+    const lobby = v.phase === 'lobby', L = VBMap.lobby;
+    const canMove = (v.phase === 'playing' && !(v.intro > 0) || lobby) && !vm.vent && !Tasks.isOpen() && !ui.camsOpen && !ui.adminOpen && !vm.spec && overlayLock <= performance.now() && !document.querySelector('#modal:not(.hidden)');
     let { x, y } = canMove ? inputVec() : { x: 0, y: 0 };
-    const sp = VBCore.BASE_SPEED * v.settings.speed * dt;
+    const sp = VBCore.BASE_SPEED * (lobby ? L.scale : v.settings.speed) * dt;
     me.moving = !!(x || y);
     if (me.moving) {
-      if (vm.alive) { const p = map.move(me.x, me.y, x * sp, y * sp, R, v.doors); me.x = p.x; me.y = p.y; }
+      if (lobby) { const p = L.move(me.x, me.y, x * sp, y * sp, R * 0.7); me.x = p.x; me.y = p.y; }
+      else if (vm.alive) { const p = map.move(me.x, me.y, x * sp, y * sp, R, v.doors); me.x = p.x; me.y = p.y; }
       else { me.x = Math.max(0, Math.min(map.w, me.x + x * sp)); me.y = Math.max(0, Math.min(map.h, me.y + y * sp)); }
       if (x) me.dir = x < 0 ? -1 : 1;
       me.walk += dt * 2.2;
       stepT -= dt; if (stepT <= 0 && vm.alive) { Sfx.play('step'); stepT = 0.32; }
     }
     const now = performance.now();
-    if (v.phase === 'playing' && !vm.vent && (session.local || now - lastSend > 50)) {
+    if ((v.phase === 'playing' || lobby) && !vm.vent && (session.local || now - lastSend > 50)) {
       lastSend = now;
       session.send('move', { x: me.x, y: me.y, dir: me.dir, moving: me.moving });
     }
@@ -192,9 +233,9 @@ const Play = (() => {
       seen.add(p.id);
       if (p.id === v.you) { disp[p.id] = { x: me.x, y: me.y, walk: me.walk, dir: me.dir, mv: me.moving }; continue; }
       let d = disp[p.id];
-      if (!d || Math.hypot(d.x - p.x, d.y - p.y) > 400 || session.local) d = disp[p.id] = Object.assign(d || { walk: 0 }, { x: p.x, y: p.y });
+      if (!d || Math.hypot(d.x - p.x, d.y - p.y) > 400 || session.local || d.ph !== v.phase) d = disp[p.id] = Object.assign(d || { walk: 0 }, { x: p.x, y: p.y });
       else { d.x += (p.x - d.x) * k; d.y += (p.y - d.y) * k; }
-      d.dir = p.dir; d.mv = p.mv; if (p.mv) d.walk += dt * 2.2;
+      d.ph = v.phase; d.dir = p.dir; d.mv = p.mv; if (p.mv) d.walk += dt * 2.2;
       // pets lag behind
       d.px = d.px == null ? d.x : d.px + (d.x - d.dir * 34 - d.px) * (1 - Math.exp(-dt * 5));
       d.py = d.py == null ? d.y : d.py + (d.y - 10 - d.py) * (1 - Math.exp(-dt * 5));
@@ -232,13 +273,30 @@ const Play = (() => {
     ctx.fillStyle = '#2a2f4a';
     for (const a of map.areas) if (vis(a)) ctx.fillRect(a.x - 8, a.y - 8, a.w + 16, a.h + 16);
     for (const cr of map.corridors) if (vis(cr)) { ctx.fillStyle = '#2b3150'; ctx.fillRect(cr.x, cr.y, cr.w, cr.h); }
+    const floorPat = Store.p.settings.quality !== 'low' && pattern(ctx, 'floor');
+    if (floorPat) { // metal plates rendered in Blender, tinted by each room's color
+      ctx.save(); ctx.globalAlpha = 0.5; ctx.fillStyle = floorPat;
+      for (const cr of map.corridors) if (vis(cr)) ctx.fillRect(cr.x, cr.y, cr.w, cr.h);
+      ctx.restore();
+    }
     for (const r of map.rooms) {
       if (!vis(r)) continue;
       ctx.fillStyle = r.c; ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
-      ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 2;
-      for (let gx = r.x; gx < r.x + r.w; gx += 50) { ctx.beginPath(); ctx.moveTo(gx, r.y); ctx.lineTo(gx, r.y + r.h); ctx.stroke(); }
-      for (let gy = r.y; gy < r.y + r.h; gy += 50) { ctx.beginPath(); ctx.moveTo(r.x, gy); ctx.lineTo(r.x + r.w, gy); ctx.stroke(); }
+      if (floorPat) {
+        ctx.globalAlpha = 0.55; ctx.globalCompositeOperation = 'overlay'; ctx.fillStyle = floorPat; ctx.fillRect(r.x, r.y, r.w, r.h);
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+        // warm ceiling light pooling in the middle of every room
+        const lg = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h / 2, 10, r.x + r.w / 2, r.y + r.h / 2, Math.max(r.w, r.h) * 0.7);
+        lg.addColorStop(0, 'rgba(255,226,170,0.22)'); lg.addColorStop(1, 'rgba(255,226,170,0)');
+        ctx.fillStyle = lg; ctx.fillRect(r.x, r.y, r.w, r.h);
+        // back wall face along the top edge
+        if (ready(IMG.wall)) { const wh = 64; for (let wx = r.x; wx < r.x + r.w; wx += wh * 2) ctx.drawImage(IMG.wall, wx, r.y, Math.min(wh * 2, r.x + r.w - wx), wh); }
+      } else {
+        ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 2;
+        for (let gx = r.x; gx < r.x + r.w; gx += 50) { ctx.beginPath(); ctx.moveTo(gx, r.y); ctx.lineTo(gx, r.y + r.h); ctx.stroke(); }
+        for (let gy = r.y; gy < r.y + r.h; gy += 50) { ctx.beginPath(); ctx.moveTo(r.x, gy); ctx.lineTo(r.x + r.w, gy); ctx.stroke(); }
+      }
       ctx.restore();
       ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.font = 'bold 30px system-ui'; ctx.textAlign = 'center';
       ctx.fillText(r[LANG], r.x + r.w / 2, r.y + r.h - 24);
@@ -248,6 +306,9 @@ const Play = (() => {
     for (const cr of map.corridors) { if (!vis(cr)) continue; ctx.beginPath(); if (cr.w > cr.h) { ctx.moveTo(cr.x, cr.y + cr.h / 2); ctx.lineTo(cr.x + cr.w, cr.y + cr.h / 2); } else { ctx.moveTo(cr.x + cr.w / 2, cr.y); ctx.lineTo(cr.x + cr.w / 2, cr.y + cr.h); } ctx.setLineDash([20, 20]); ctx.stroke(); ctx.setLineDash([]); }
     // decor
     for (const d of map.decor) {
+      // round tables and crates use the cel-shaded Blender sprites
+      if (d.t === 'circle' && !d.glow && ready(IMG.table)) { const s = d.r * 2.35; ctx.drawImage(IMG.table, d.x - s / 2, d.y - s / 2, s, s); continue; }
+      if (d.crate && ready(IMG.crate)) { const s = Math.max(d.w, d.h) * 1.7; ctx.drawImage(IMG.crate, d.x + d.w / 2 - s / 2, d.y + d.h - s * 0.68, s, s); continue; }
       ctx.fillStyle = d.c;
       if (d.glow) { ctx.shadowColor = d.c; ctx.shadowBlur = 25 + Math.sin(time * 2) * 8; }
       if (d.t === 'circle') { ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 4; ctx.stroke(); }
@@ -337,7 +398,7 @@ const Play = (() => {
       const r = v.me.vision;
       fogC.setTransform(1, 0, 0, 1, 0, 0);
       fogC.globalCompositeOperation = 'source-over'; fogC.clearRect(0, 0, fogCv.width, fogCv.height);
-      fogC.fillStyle = 'rgba(2,3,10,0.93)'; fogC.fillRect(0, 0, fogCv.width, fogCv.height);
+      fogC.fillStyle = v.sab && v.sab.kind === 'lights' ? 'rgba(4,5,14,0.92)' : 'rgba(10,14,32,0.8)'; fogC.fillRect(0, 0, fogCv.width, fogCv.height);
       fogC.setTransform(DPR * scale, 0, 0, DPR * scale, DPR * (W / 2 + sx) - me.x * DPR * scale, DPR * (H / 2 + sy) - me.y * DPR * scale);
       fogC.globalCompositeOperation = 'destination-out';
       const pts = visibilityPoly(me.x, me.y, r, v.doors);
@@ -367,6 +428,238 @@ const Play = (() => {
     if (ui.adminOpen) renderAdmin(v);
     if (ui.mapOpen) renderMiniMap(v, time);
   }
+
+  // ------------------------------------------------------------------ pre-game dropship
+  const lobbyCam = { s: 1, ox: 0, oy: 0 };
+  function lobbyPanelW() { return W > 900 ? 300 : 0; }
+  function drawProp(ctx, img, x, y, sz, fallback) {
+    if (ready(img)) ctx.drawImage(img, x - sz / 2, y - sz * 0.78, sz, sz);
+    else { ctx.fillStyle = fallback; ctx.fillRect(x - 50, y - 70, 100, 80); }
+  }
+  function renderDropship(dt, v, time) {
+    const L = VBMap.lobby, pw = lobbyPanelW();
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    // space behind the hull: slow drifting stars (the ship is "flying")
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0a0d24'); g.addColorStop(1, '#16112e');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    for (const s of stars) { const x = ((s.x * W * 1.5 - time * 40 * s.z) % W + W) % W; c.fillStyle = `rgba(210,220,255,${0.25 + s.z * 0.6})`; c.fillRect(x, s.y * H, s.z * 2, s.z * 2); }
+    // fit the dropship (floor area mostly) in the free part of the screen
+    const s = Math.min((W - pw) / 1560, H / 900);
+    lobbyCam.s = s; lobbyCam.ox = (W - pw) / 2 - 800 * s; lobbyCam.oy = H / 2 - 480 * s;
+    c.save(); c.translate(lobbyCam.ox, lobbyCam.oy); c.scale(s, s);
+    if (ready(IMG.lobby_bg)) c.drawImage(IMG.lobby_bg, 0, 0, L.w, L.h);
+    else { c.fillStyle = '#5a6478'; for (const r of L.rects) c.fillRect(r.x, r.y, r.w, r.h); }
+    // warm light from the ceiling
+    const lg = c.createRadialGradient(800, 560, 40, 800, 560, 620); lg.addColorStop(0, 'rgba(255,230,180,0.16)'); lg.addColorStop(1, 'rgba(255,230,180,0)');
+    c.fillStyle = lg; c.fillRect(0, 0, L.w, L.h);
+    // sprites sorted by depth (y)
+    const items = [
+      { y: L.laptop.y, draw: () => { drawProp(c, IMG.laptop, L.laptop.x, L.laptop.y + 40, 300, '#3aa'); if (near.lobby === 'laptop') glowRing(L.laptop.x, L.laptop.y + 30, time); } },
+      { y: L.console.y, draw: () => { drawProp(c, IMG.console, L.console.x, L.console.y + 40, 280, '#778'); if (near.lobby === 'console') glowRing(L.console.x, L.console.y + 30, time); } }
+    ];
+    for (const p of v.players) {
+      const d = disp[p.id]; if (!d) continue;
+      items.push({ y: d.y, draw: () => {
+        const sc = L.scale;
+        c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(d.x, d.y + 30 * sc, 26 * sc, 8 * sc, 0, 0, 7); c.fill();
+        Avatar.drawPet(c, p.cos.pet, d.px == null ? d.x - 40 : d.px, d.py == null ? d.y : d.py, sc * 0.9, time, d.dir);
+        Avatar.draw(c, d.x, d.y, sc, { color: hex(p.color), hat: p.cos.hat, skin: p.cos.skin, visor: p.cos.visor, dir: d.dir, walk: d.walk, moving: d.mv, time });
+        c.font = 'bold 22px system-ui'; c.textAlign = 'center'; c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,0.8)';
+        const label = (p.host ? '👑 ' : '') + p.name;
+        c.strokeText(label, d.x, d.y - 62 * sc); c.fillStyle = p.id === v.you ? '#ffe27a' : '#fff'; c.fillText(label, d.x, d.y - 62 * sc);
+      } });
+    }
+    items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
+    c.restore();
+    // countdown 5..4..3..2..1
+    if (v.countdown != null) {
+      const n = Math.ceil(v.countdown), f = v.countdown - Math.floor(v.countdown);
+      if (lobbyHud.lastCount !== n) { lobbyHud.lastCount = n; Sfx.play(n <= 0 ? 'countGo' : 'count'); }
+      c.save(); c.translate((W - pw) / 2, H * 0.42); const k = 1 + f * 0.6; c.scale(k, k);
+      c.globalAlpha = 0.35 + 0.65 * f; c.font = '900 150px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.lineWidth = 12; c.strokeStyle = '#000'; c.strokeText(String(Math.max(1, n)), 0, 0); c.fillStyle = '#ffe27a'; c.fillText(String(Math.max(1, n)), 0, 0);
+      c.restore();
+    } else lobbyHud.lastCount = null;
+    function glowRing(x, y, t) { c.strokeStyle = `rgba(255,226,122,${0.55 + Math.sin(t * 5) * 0.3})`; c.lineWidth = 5; c.beginPath(); c.ellipse(x, y, 80, 30, 0, 0, 7); c.stroke(); }
+  }
+
+  // DOM HUD of the dropship: top info, right ROOM SETTINGS panel, START, chat
+  const lobbyHud = { built: false, cache: {}, lastCount: null };
+  function closeLobbyPanels() { const ch = $('lobby-chat'); if (ch) ch.classList.add('hidden'); }
+  function buildLobbyHud() {
+    const box = $('lobby-hud');
+    box.innerHTML = `
+      <div class="lh-top">
+        <button class="btn back" id="lh-leave">◀ ${t('leave')}</button>
+        <div class="lh-chip" id="lh-ping"></div>
+        <div class="lh-chip code" id="lh-code"></div>
+      </div>
+      <div class="lh-status"><div id="lh-wait"></div><div id="lh-host"></div></div>
+      <aside class="lh-panel" id="lh-panel">
+        <div class="lh-title">${t('roomSettings')}</div>
+        <div class="lh-rows" id="lh-rows"></div>
+        <div class="lh-btns"><button class="btn" id="lh-edit"></button><button class="btn" id="lh-players">👥 ${t('players')}</button></div>
+      </aside>
+      <div class="lh-bl">
+        <button class="hud-round" id="lh-chatbtn" title="Chat">💬<i id="lh-unread" class="hidden"></i></button>
+        <button class="hud-round" id="lh-wardrobe" title="${t('wardrobe')}">👕</button>
+      </div>
+      <div class="lobby-chat-panel hidden" id="lobby-chat"><div class="chat-log" id="lh-log"></div>
+        <div class="chat-input"><input id="lh-text" maxlength="120" placeholder="${t('typeHere')}"><button class="btn primary" id="lh-send">➤</button></div></div>
+      <button class="btn primary lh-start hidden" id="lh-start">▶ ${t('start')}</button>`;
+    $('lh-leave').onclick = () => leaveToMenu();
+    $('lh-edit').onclick = () => UI.ACT.lobbySettings(view.host !== view.you);
+    $('lh-players').onclick = () => UI.ACT.lobbyPlayers();
+    $('lh-chatbtn').onclick = () => { $('lobby-chat').classList.toggle('hidden'); lobbyHud.cache.read = (view.lobbyChat || []).length; $('lh-unread').classList.add('hidden'); if (!$('lobby-chat').classList.contains('hidden')) $('lh-text').focus(); };
+    $('lh-wardrobe').onclick = () => { if (near.lobby === 'laptop') UI.ACT.wardrobe(); else UI.toast(t('useLaptop')); };
+    $('lh-code').onclick = () => { if (view.code && navigator.clipboard) { navigator.clipboard.writeText(view.code); UI.toast(t('copied')); } };
+    const send = () => { const x = $('lh-text'); if (x.value.trim()) { session.send('chat', { text: x.value }); x.value = ''; } };
+    $('lh-send').onclick = send;
+    $('lh-text').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') send(); if (e.key === 'Escape') $('lobby-chat').classList.add('hidden'); };
+    $('lh-text').onkeyup = (e) => e.stopPropagation();
+    $('lh-start').onclick = async () => {
+      Sfx.play('click');
+      const r = await session.startGame();
+      if (r && !r.ok) UI.toast(r.err === 'notEnough' ? t('needMore', view.minPlayers) : t(r.err || 'serverDown'));
+    };
+    lobbyHud.built = true; lobbyHud.cache = { read: 0 };
+  }
+  const setText = (id, s) => { const el = $(id); if (el && el._t !== s) { el.textContent = s; el._t = s; } };
+  function updateLobbyHud(v) {
+    if (!lobbyHud.built) buildLobbyHud();
+    const st = v.settings, isHost = v.host === v.you, host = v.players.find(p => p.id === v.host), L = VBMap.lobby;
+    // near laptop / console (the USE button turns into CUSTOMIZE / settings)
+    const dl = Math.hypot(me.x - L.laptop.x, me.y - L.laptop.y), dc = Math.hypot(me.x - L.console.x, me.y - L.console.y);
+    near = { lobby: dl < 150 ? 'laptop' : dc < 150 ? 'console' : null };
+    const use = hudEls['btn-use'];
+    use.classList.toggle('off', !near.lobby);
+    use.querySelector('span').textContent = near.lobby === 'laptop' ? t('customize') : near.lobby === 'console' ? (isHost ? t('edit') : t('view')) : t('use');
+    hudEls['joystick'].classList.toggle('hidden', !(Store.p.settings.control === 'joystick' && isTouch()));
+    // top: ping, code, status
+    const ping = session.local ? 0 : session.ping;
+    setText('lh-ping', `📶 ${t('ping')}: ${session.local ? '—' : ping + ' ms'}`);
+    $('lh-ping').className = 'lh-chip ' + (session.local ? '' : ping < 90 ? 'good' : ping < 180 ? 'mid' : 'bad');
+    setText('lh-code', session.local ? `🛰 ${t('dropship')}` : `${t('roomCode')}: ${v.code || '------'} 📋`);
+    const n = v.players.length, enough = n >= v.minPlayers;
+    setText('lh-wait', v.countdown != null ? `${t('starting')} ${Math.ceil(v.countdown)}...` : enough ? '' : t('waitingPlayers'));
+    setText('lh-host', `${t('hostLabel')}: ${host ? host.name : '-'}`);
+    // ROOM SETTINGS panel
+    const m = VBMap.list.find(x => x.id === st.map), D = VBCore.DEFAULTS;
+    const standard = ['killCd', 'discussTime', 'voteTime', 'emergencies', 'tasks', 'speed', 'crewVision', 'traitorVision', 'confirmEjects', 'anonVotes'].every(k => st[k] === D[k]);
+    const priv = session.local ? t('privLocal') : st.public ? t('privPublic') : t('privPrivate');
+    const rows = [[t('mapLabel'), `${m.icon} ${m[LANG]}`], [t('players'), `👤 ${n}/${st.maxPlayers}`], [t('gameType'), t(st.mode)], [t('traitors'), st.traitors], [t('preset'), standard ? t('standard') : t('custom')], [t('privacy'), priv]];
+    const rh = rows.map(([k, val]) => `<div><span>${k}</span><b>${val}</b></div>`).join('');
+    if (lobbyHud.cache.rows !== rh) { $('lh-rows').innerHTML = rh; lobbyHud.cache.rows = rh; }
+    setText('lh-edit', isHost ? `✎ ${t('edit')}` : `👁 ${t('view')}`);
+    // START: only the host sees it
+    const sb = $('lh-start');
+    sb.classList.toggle('hidden', !isHost || v.countdown != null);
+    sb.classList.toggle('off', !enough);
+    setText('lh-start', enough ? `▶ ${t('start')}` : `▶ ${t('start')} (${n}/${v.minPlayers})`);
+    // chat
+    const chat = v.lobbyChat || [], ck = chat.length + ':' + (chat.length ? chat[chat.length - 1].t : 0);
+    if (lobbyHud.cache.chat !== ck) {
+      lobbyHud.cache.chat = ck;
+      const log = $('lh-log');
+      log.innerHTML = chat.map(msg => `<div class="msg ${msg.id === v.you ? 'mine' : ''}"><span class="dot" style="background:${hex(msg.color)}"></span><b>${escapeHtml(msg.name)}</b> ${escapeHtml(censor(msg.text))}</div>`).join('');
+      log.scrollTop = log.scrollHeight;
+      if ($('lobby-chat').classList.contains('hidden') && chat.length > (lobbyHud.cache.read || 0)) { $('lh-unread').classList.remove('hidden'); Sfx.play('hover'); }
+      else lobbyHud.cache.read = chat.length;
+    }
+  }
+  function lobbyUse() {
+    if (near.lobby === 'laptop') { Sfx.play('click'); UI.ACT.wardrobe(); }
+    else if (near.lobby === 'console') { Sfx.play('click'); UI.ACT.lobbySettings(view.host !== view.you); }
+  }
+
+  // ------------------------------------------------------------------ cinematic role reveal (~7.5 s, matches core intro)
+  function showRole(d) {
+    const v = session && session.local ? session.g.viewFor(session.id) : view;
+    const traitor = d.role === 'traitor', hns = v && v.settings.mode === 'hns';
+    const k = v ? v.settings.traitors : 1, DUR = 7.5;
+    overlayLock = performance.now() + DUR * 1000;
+    const o = overlay(`<canvas id="reveal-cv"></canvas><button class="reveal-skip" id="reveal-skip">⏩</button>`, 0, 'cine');
+    const cvs = o.querySelector('#reveal-cv'), x = cvs.getContext('2d');
+    cvs.width = W * DPR; cvs.height = H * DPR; x.scale(DPR, DPR);
+    const vp = v ? v.players : [], meP = vp.find(p => p.id === (v && v.you));
+    const team = (traitor ? d.mates : vp.map(p => p.id)).filter(id => id !== (v && v.you)).map(id => vp.find(q => q.id === id)).filter(Boolean).slice(0, 14);
+    const title = hns ? (traitor ? t('traitor') : t('crew')) : traitor ? t('traitor') : t('crew');
+    const sub = hns ? (traitor ? t('seekerIntro') : t('hiderIntro')) : traitor ? (d.mates.length > 1 ? t('mates') : '') : t('crewIntro', k);
+    const sparks = [], bolts = [];
+    const start = performance.now(); let played = false, lastBolt = 0;
+    Sfx.play('shhh');
+    const look = (p) => ({ color: hex(p.color), hat: p.cos.hat, skin: p.cos.skin, visor: p.cos.visor });
+    o.querySelector('#reveal-skip').onclick = () => { overlayLock = 0; o.classList.add('hidden'); };
+    const anim = () => {
+      const tt = (performance.now() - start) / 1000;
+      if (!o.querySelector('#reveal-cv') || o.classList.contains('hidden')) return;
+      if (tt > DUR) { o.classList.add('hidden'); return; }
+      const cx = W / 2, cy = H * 0.52, big = Math.min(W, H) / 230;
+      x.globalAlpha = 1; x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
+      if (tt < 1.7) {
+        // 1) black screen, a lone spotlight, the hero lifts a finger to its visor: "Shhh"
+        const a = Math.min(1, tt / 0.5);
+        const sg = x.createRadialGradient(cx, cy, 10, cx, cy, 220 * big / 2); sg.addColorStop(0, `rgba(200,210,255,${0.16 * a})`); sg.addColorStop(1, 'rgba(0,0,0,0)');
+        x.fillStyle = sg; x.fillRect(0, 0, W, H);
+        if (meP) { x.globalAlpha = a; Avatar.draw(x, cx, cy, big * 0.9, Object.assign(look(meP), { dir: 1, time: tt })); drawShush(x, cx, cy, big * 0.9, hex(meP.color), Math.min(1, tt / 0.6)); }
+        x.globalAlpha = a; x.font = `italic 700 ${Math.round(28 + big * 4)}px system-ui`; x.textAlign = 'center'; x.fillStyle = '#cfd6ff';
+        x.fillText(t('shhh'), cx, cy - big * 70);
+      } else {
+        // 2) a curtain of light sweeps across and reveals the role backdrop
+        const sweep = Math.min(1, (tt - 1.7) / 0.6), ease = 1 - Math.pow(1 - sweep, 3), edge = ease * (W + 200) - 100;
+        if (!played) { played = true; Sfx.play(traitor ? 'revealTraitor' : 'revealCrew'); }
+        const fadeOut = tt > DUR - 0.8 ? (DUR - tt) / 0.8 : 1;
+        x.save(); x.beginPath(); x.rect(0, 0, Math.max(0, edge), H); x.clip();
+        x.globalAlpha = fadeOut;
+        const bg = x.createRadialGradient(cx, cy, 20, cx, cy, Math.max(W, H) * 0.75);
+        if (traitor) { bg.addColorStop(0, '#ff4a5a'); bg.addColorStop(0.35, '#9b0f22'); bg.addColorStop(1, '#1a0006'); }
+        else { bg.addColorStop(0, '#7ff6ff'); bg.addColorStop(0.35, '#1f7bd6'); bg.addColorStop(1, '#040b26'); }
+        x.fillStyle = bg; x.fillRect(0, 0, W, H);
+        // light rays rotating slowly
+        x.save(); x.translate(cx, cy); x.rotate(tt * 0.08); x.fillStyle = traitor ? 'rgba(255,200,200,0.07)' : 'rgba(220,255,255,0.08)';
+        for (let i = 0; i < 12; i++) { x.rotate(Math.PI / 6); x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.max(W, H), -60); x.lineTo(Math.max(W, H), 60); x.fill(); }
+        x.restore();
+        // traitor: lightning + sparks
+        if (traitor) {
+          if (tt - lastBolt > 0.35 + Math.random() * 0.5) { lastBolt = tt; bolts.push({ t: tt, pts: bolt(Math.random() * W, 0, cx + (Math.random() - 0.5) * W * 0.5, H * (0.4 + Math.random() * 0.5)) }); if (Math.random() < 0.6) Sfx.play('crackle'); }
+          for (const b of bolts) { const age = tt - b.t; if (age > 0.25) continue; x.strokeStyle = `rgba(255,${180 + Math.random() * 75},${200},${1 - age * 4})`; x.lineWidth = 3; x.shadowColor = '#ff6a7a'; x.shadowBlur = 20; x.beginPath(); b.pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.stroke(); x.shadowBlur = 0; }
+          if (Math.random() < 0.7) sparks.push({ x: Math.random() * W, y: H + 10, vx: (Math.random() - 0.5) * 60, vy: -80 - Math.random() * 160, l: 2 + Math.random() * 2 });
+        } else if (Math.random() < 0.5) sparks.push({ x: Math.random() * W, y: H + 10, vx: (Math.random() - 0.5) * 20, vy: -40 - Math.random() * 60, l: 4 });
+        for (const s of sparks) { s.x += s.vx / 60; s.y += s.vy / 60; s.l -= 1 / 60; x.fillStyle = traitor ? `rgba(255,${150 + Math.random() * 100},80,${Math.max(0, s.l / 3)})` : `rgba(200,255,255,${Math.max(0, s.l / 6)})`; x.fillRect(s.x, s.y, 3, 3); }
+        // team: others line up behind, drifting slowly; the hero breathes in front
+        const breathe = 1 + Math.sin(tt * 2.4) * 0.03, drift = Math.sin(tt * 0.4) * 18;
+        const order = [];
+        team.forEach((p, i) => { const side = i % 2 ? 1 : -1, rank = Math.floor(i / 2) + 1; order.push({ p, x: cx + side * rank * big * 34 + drift * (rank % 2 ? 1 : -1), y: cy - big * 6 - rank * big * 2.5, s: big * (0.72 - rank * 0.04), dir: -side }); });
+        order.sort((a, b) => b.s - a.s).reverse();
+        for (const q of order) { x.globalAlpha = fadeOut * 0.92; Avatar.draw(x, q.x, q.y, q.s, Object.assign(look(q.p), { dir: q.dir, time: tt })); x.font = `600 ${Math.round(10 + big * 2.2)}px system-ui`; x.textAlign = 'center'; x.fillStyle = traitor ? '#ffd0d6' : '#e8fbff'; x.fillText(q.p.name, q.x, q.y + q.s * 46); }
+        x.globalAlpha = fadeOut;
+        if (meP) { x.save(); x.translate(cx, cy + big * 10); x.scale(breathe, 2 - breathe); Avatar.draw(x, 0, 0, big, Object.assign(look(meP), { dir: 1, time: tt })); x.restore(); x.font = `700 ${Math.round(14 + big * 3)}px system-ui`; x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText(meP.name, cx, cy + big * 62); }
+        // title + subtitle
+        const ta = Math.min(1, (tt - 2.0) / 0.5) * fadeOut;
+        x.globalAlpha = Math.max(0, ta);
+        x.font = `900 ${Math.round(40 + big * 10)}px system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle';
+        x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,0.6)'; x.strokeText(title.toUpperCase(), cx, H * 0.14);
+        x.shadowColor = traitor ? '#ff2a40' : '#5ff3ff'; x.shadowBlur = 30; x.fillStyle = traitor ? '#ff4a5a' : '#bff9ff'; x.fillText(title.toUpperCase(), cx, H * 0.14); x.shadowBlur = 0;
+        if (sub) { x.font = `700 ${Math.round(16 + big * 3)}px system-ui`; x.fillStyle = '#fff'; x.fillText(sub, cx, H * 0.14 + 34 + big * 8); }
+        x.textBaseline = 'alphabetic';
+        x.restore();
+        // the bright curtain edge
+        if (sweep < 1) { const eg = x.createLinearGradient(edge - 80, 0, edge + 20, 0); eg.addColorStop(0, 'rgba(255,255,255,0)'); eg.addColorStop(0.8, 'rgba(255,255,255,0.95)'); eg.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = eg; x.fillRect(edge - 80, 0, 100, H); }
+      }
+      x.globalAlpha = 1;
+      requestAnimationFrame(anim);
+    };
+    anim();
+  }
+  /** Mitten hand with one raised finger in front of the visor (the "shhh" pose). */
+  function drawShush(x, cx, cy, s, col, k) {
+    x.save(); x.translate(cx + 4 * s, cy + (30 - 33 * k) * s); x.scale(s, s);
+    x.fillStyle = col; x.strokeStyle = '#111'; x.lineWidth = 2.2;
+    x.beginPath(); x.ellipse(0, 6, 9, 8, 0, 0, 7); x.fill(); x.stroke();
+    x.beginPath(); x.roundRect ? x.roundRect(-3, -14, 6, 20, 3) : x.rect(-3, -14, 6, 20); x.fill(); x.stroke();
+    x.restore();
+  }
+  function bolt(x1, y1, x2, y2) { const pts = [[x1, y1]], n = 9; for (let i = 1; i < n; i++) { const f = i / n; pts.push([x1 + (x2 - x1) * f + (Math.random() - 0.5) * 70, y1 + (y2 - y1) * f + (Math.random() - 0.5) * 30]); } pts.push([x2, y2]); return pts; }
 
   // ------------------------------------------------------------------ HUD
   const hudEls = {};
@@ -452,7 +745,8 @@ const Play = (() => {
 
   // ------------------------------------------------------------------ actions
   function doUse() {
-    const v = view; if (!v || !near.use) return;
+    const v = view; if (v && v.phase === 'lobby') return lobbyUse();
+    if (!v || !near.use) return;
     const u = near.use;
     if (u.kind === 'task') {
       const tk = v.me.tasks[u.i];
@@ -638,21 +932,6 @@ const Play = (() => {
     if (ms) o._t = setTimeout(() => o.classList.add('hidden'), ms);
     return o;
   }
-  function showRole(d) {
-    const v = session && session.local ? session.g.viewFor('me') : view;
-    const traitor = d.role === 'traitor', hns = v && v.settings.mode === 'hns';
-    const k = v ? v.settings.traitors : 1;
-    overlayLock = performance.now() + 3200;
-    Sfx.play('reveal');
-    const o = overlay(`<div class="reveal ${traitor ? 'traitor' : 'crew'}"><div class="reveal-sub">${traitor ? '' : t('shhh')}</div>
-      <div class="reveal-title">${traitor ? t('traitor') : t('crew')}</div>
-      <div class="reveal-desc">${hns ? (traitor ? t('seekerIntro') : t('hiderIntro')) : traitor ? '' : t('crewIntro', k)}</div>
-      <div class="reveal-team" id="reveal-team"></div>${traitor && d.mates.length > 1 ? `<div class="reveal-desc">${t('mates')}</div>` : ''}</div>`, 3500);
-    const team = o.querySelector('#reveal-team');
-    const ids = traitor ? d.mates : (v ? v.players.map(p => p.id) : []);
-    const vp = v ? v.players : [];
-    ids.slice(0, 15).forEach(id => { const p = vp.find(q => q.id === id); if (p) team.append(Avatar.portrait(id === (v && v.you) ? 110 : 80, { color: hex(p.color), hat: p.cos.hat, skin: p.cos.skin, visor: p.cos.visor })); });
-  }
   function showKilled(killerId) {
     const v = view, k = v && v.players.find(p => p.id === killerId);
     overlayLock = performance.now() + 2200;
@@ -706,13 +985,13 @@ const Play = (() => {
       <div class="reveal-desc">${crewWon ? t('crewWins') : t('traitorsWin')} — ${t('reason_' + d.reason)}</div>
       <div class="reveal-team" id="end-team"></div>
       <div class="end-reward">🌟 ${t('earned', reward.coins, reward.xp)} ${reward.levelUps ? '<br>⬆ ' + t('levelUp', Store.p.level) : ''}</div>
-      <div class="end-btns">${session && session.local ? `<button class="btn primary" id="end-again">${t('playAgain')}</button>` : `<button class="btn primary" id="end-lobby">${t('returnLobby')}</button>`}<button class="btn" id="end-menu">${t('mainMenu')}</button></div></div>`, 0, d.won ? 'win' : 'lose');
+      <div class="end-btns">${session && session.local && session.freeplay ? `<button class="btn primary" id="end-again">${t('playAgain')}</button>` : `<button class="btn primary" id="end-lobby">${t('returnLobby')}</button>`}<button class="btn" id="end-menu">${t('mainMenu')}</button></div></div>`, 0, d.won ? 'win' : 'lose');
     const team = o.querySelector('#end-team');
     winners.forEach(p => { const box = document.createElement('div'); box.className = 'end-p'; box.append(Avatar.portrait(90, { color: hex(p.color), hat: p.cos.hat, skin: p.cos.skin, visor: p.cos.visor, ghost: !p.alive, alpha: p.alive ? 1 : 0.6 })); const n = document.createElement('span'); n.textContent = p.name; box.append(n); team.append(box); });
     const again = o.querySelector('#end-again');
     if (again) again.onclick = () => { o.classList.add('hidden'); UI.restartLocal(); };
     const lob = o.querySelector('#end-lobby');
-    if (lob) lob.onclick = () => o.classList.add('hidden');
+    if (lob) lob.onclick = () => { o.classList.add('hidden'); session && session.backToLobby(); };
     o.querySelector('#end-menu').onclick = () => { o.classList.add('hidden'); leaveToMenu(); };
     UI.refreshTop();
   }
@@ -820,6 +1099,6 @@ const Play = (() => {
 
   return {
     init, startLocal, attachOnline, stop, leaveToMenu, resize, escapeHtml, censor, closePanels,
-    get view() { return view; }, get session() { return session; }, hex
+    get view() { return view; }, get session() { return session; }, hex, lobbyCam
   };
 })();

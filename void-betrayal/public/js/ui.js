@@ -97,10 +97,8 @@ const UI = (() => {
   function showScreen(name) {
     screen = name;
     $('screen-menu').classList.toggle('hidden', name !== 'menu');
-    $('screen-lobby').classList.toggle('hidden', name !== 'lobby');
     $('game-layer').classList.toggle('hidden', name !== 'game');
     $('bg-canvas').classList.toggle('hidden', name === 'game');
-    if (name === 'lobby') lobbyBuilt = false;
     if (name === 'menu') refreshTop();
   }
   function toast(msg) {
@@ -423,7 +421,7 @@ const UI = (() => {
   function profileForNet() { const p = P(); return { name: p.name, color: p.color, hat: p.hat, skin: p.skin, visor: p.visor, pet: p.pet, level: p.level }; }
   function syncCosmetics() {
     const s = Play.session;
-    if (s && !s.local && Play.view && Play.view.phase === 'lobby') { s.send('color', { color: P().color }); s.send('cosmetics', profileForNet()); }
+    if (s && Play.view && Play.view.phase === 'lobby') { s.send('color', { color: P().color }); s.send('cosmetics', profileForNet()); }
   }
 
   // ---------------------------------------------------------------- local + online
@@ -436,88 +434,7 @@ const UI = (() => {
     if (!r.ok) return toast(t(r.err || 'serverDown'));
     enterOnline();
   }
-  function enterOnline() { Play.attachOnline(Net.socket); showScreen('lobby'); }
-
-  // ---------------------------------------------------------------- lobby
-  let lobbyBuilt = false;
-  function buildLobby() {
-    const L = $('screen-lobby');
-    L.innerHTML = `<div class="lobby">
-      <div class="lobby-top"><button class="btn back" id="lb-leave">◀ ${t('leave')}</button>
-        <div class="lobby-code"><small>${t('roomCode')}</small><b id="lb-code">------</b><button class="btn" id="lb-copy">${t('copy')}</button><button class="btn" id="lb-hide">👁</button></div>
-        <div class="lobby-sum" id="lb-sum"></div></div>
-      <div class="lobby-main">
-        <div class="lobby-players" id="lb-players"></div>
-        <div class="lobby-side"><div class="lobby-settings" id="lb-settings"></div>
-          <div class="host-ctl" id="lb-host"><button class="btn" id="lb-addbot">${t('addBot')}</button><button class="btn" id="lb-rmbot">${t('removeBot')}</button><button class="btn" id="lb-edit">⚙ ${t('gameSettings')}</button>
-            <button class="btn primary big" id="lb-start">▶ ${t('startGame')}</button></div>
-          <div class="note" id="lb-wait">${t('waitingHost')}</div>
-          <div class="lobby-colors" id="lb-colors"></div></div>
-        <div class="lobby-chat"><div class="chat-log" id="lb-log"></div><div class="chat-input" id="lb-input"></div></div>
-      </div></div>`;
-    const s = () => Play.session;
-    $('lb-leave').onclick = () => Play.leaveToMenu();
-    let hidden = false;
-    $('lb-hide').onclick = () => { hidden = !hidden; $('lb-code').classList.toggle('blur', hidden); };
-    $('lb-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText($('lb-code').textContent); toast(t('copied')); };
-    $('lb-addbot').onclick = () => Net.socket.emit('room:addBot');
-    $('lb-rmbot').onclick = () => Net.socket.emit('room:removeBot');
-    $('lb-edit').onclick = () => ACT.lobbySettings();
-    $('lb-start').onclick = async () => { const r = await Net.ask('room:start', {}); if (!r.ok) toast(t(r.err === 'notEnough' ? 'notEnoughPlayers' : r.err || 'serverDown')); };
-    const inp = $('lb-input');
-    inp.innerHTML = `<input id="lb-text" maxlength="120" placeholder="${t('typeHere')}"><button class="btn primary" id="lb-send">➤</button>`;
-    const send = () => { const x = $('lb-text'); if (x.value.trim()) { s().send('chat', { text: x.value }); x.value = ''; } };
-    $('lb-send').onclick = send; $('lb-text').onkeydown = (e) => { if (e.key === 'Enter') send(); };
-    lobbyBuilt = true; lobbyCache = {};
-  }
-  let lobbyCache = {};
-  function renderLobby(v) {
-    if (screen !== 'lobby') showScreen('lobby');
-    if (!lobbyBuilt) buildLobby();
-    const st = v.settings, isHost = v.host === v.you;
-    $('lb-host').classList.toggle('hidden', !isHost);
-    $('lb-wait').classList.toggle('hidden', isHost);
-    const m = VBMap.list.find(x => x.id === st.map);
-    const sum = `${m.icon} ${m[LANG]} • ${t(st.mode)} • ${t(st.tag)} • ${st.chatType === 'free' ? t('freeChat') : t('quickChat')}`;
-    if (lobbyCache.sum !== sum) { $('lb-sum').textContent = sum; lobbyCache.sum = sum; }
-    const setHtml = [['capacity', st.maxPlayers], ['traitors', st.traitors], ['killCd', st.killCd + 's'], ['discussTime', st.discussTime + 's'], ['voteTime', st.voteTime + 's'], ['emergencies', st.emergencies], ['taskCount', st.tasks], ['speed', st.speed + 'x'], ['crewVision', st.crewVision + 'x'], ['traitorVision', st.traitorVision + 'x'], ['confirmEjects', st.confirmEjects ? t('yes') : t('no')], ['anonVotes', st.anonVotes ? t('yes') : t('no')]]
-      .map(([k, val]) => `<div><span>${t(k)}</span><b>${val}</b></div>`).join('');
-    if (lobbyCache.set !== setHtml) { $('lb-settings').innerHTML = `<div class="ls-title">${t('gameSettings')}</div>` + setHtml; lobbyCache.set = setHtml; }
-    // players
-    const pkey = JSON.stringify(v.players.map(p => [p.id, p.name, p.color, p.cos, p.host])) + isHost;
-    if (lobbyCache.p !== pkey) {
-      lobbyCache.p = pkey;
-      const box = $('lb-players'); box.innerHTML = `<div class="ls-title">${t('players')} ${v.players.length}/${st.maxPlayers}</div>`;
-      v.players.forEach(p => {
-        const card = document.createElement('div'); card.className = 'lp-card' + (p.id === v.you ? ' me' : '');
-        card.append(Avatar.portrait(64, { color: hex(p.color), hat: p.cos.hat, skin: p.cos.skin, visor: p.cos.visor }));
-        const n = document.createElement('div'); n.className = 'lp-name';
-        n.innerHTML = `${p.host ? '👑 ' : ''}${esc(p.name)}${p.bot ? ' <small>BOT</small>' : ''}<small>${t('level')} ${p.lvl || 1}</small>`;
-        card.append(n);
-        if (isHost && p.id !== v.you) { const k = document.createElement('button'); k.className = 'icon-btn'; k.textContent = '✕'; k.onclick = () => p.bot ? Net.socket.emit('room:removeBot', p.id) : Net.socket.emit('room:kick', p.id); card.append(k); }
-        box.append(card);
-      });
-      // colors
-      const used = new Set(v.players.filter(p => p.id !== v.you).map(p => p.color));
-      const cbox = $('lb-colors'); cbox.innerHTML = '';
-      VBCore.COLORS.forEach(col => {
-        const b = document.createElement('button'); b.className = 'swatch small' + (used.has(col.id) ? ' taken' : '') + (v.players.find(p => p.id === v.you) && v.players.find(p => p.id === v.you).color === col.id ? ' sel' : '');
-        b.style.background = col.hex; b.title = col[LANG];
-        b.onclick = () => { if (used.has(col.id)) return; P().color = col.id; Store.save(); Play.session.send('color', { color: col.id }); };
-        cbox.append(b);
-      });
-    }
-    // chat
-    const chat = v.lobbyChat || [];
-    const ckey = chat.length + ':' + (chat.length ? chat[chat.length - 1].t : 0);
-    if (lobbyCache.c !== ckey) {
-      lobbyCache.c = ckey;
-      const log = $('lb-log');
-      log.innerHTML = chat.map(m => `<div class="msg ${m.id === v.you ? 'mine' : ''}"><span class="dot" style="background:${hex(m.color)}"></span><b>${esc(m.name)}</b> ${esc(Play.censor(m.text))}</div>`).join('');
-      log.scrollTop = log.scrollHeight;
-    }
-    if (lobbyCache.codeShown !== v.code) { $('lb-code').textContent = v.code || '------'; lobbyCache.codeShown = v.code; }
-  }
+  function enterOnline() { Play.attachOnline(Net.socket); showScreen('game'); }
 
   // ---------------------------------------------------------------- actions (modals)
   const NEWS = [
@@ -627,9 +544,11 @@ const UI = (() => {
       });
       modal(t('settings'), box, { cls: 'settings-modal' });
     },
-    lobbySettings() {
-      const st = Object.assign({}, Play.view.settings), box = document.createElement('div'); box.className = 'form';
-      const send = () => Net.socket.emit('room:settings', st);
+    /** The 3D settings console in the dropship: EDIT for the host, VIEW (read-only) for everyone else. */
+    lobbySettings(readOnly) {
+      if (!Play.view || !Play.session) return;
+      const st = Object.assign({}, Play.view.settings), box = document.createElement('div'); box.className = 'form' + (readOnly ? ' view-only' : '');
+      const send = () => { if (!readOnly && Play.view.phase === 'lobby') Play.session.setSettings(st); };
       const yn = (k) => choice([[true, t('yes')], [false, t('no')]], st[k], v => { st[k] = v; send(); });
       box.append(
         field(t('gameType'), choice([['classic', t('classic')], ['hns', t('hns')]], st.mode, v => { st.mode = v; send(); })),
@@ -649,7 +568,73 @@ const UI = (() => {
         field(t('chatType'), choice([['free', t('freeChat')], ['quick', t('quickChat')]], st.chatType, v => { st.chatType = v; send(); })),
         field(t('chatLang'), choice(CHAT_LANGS, st.chatLang, v => { st.chatLang = v; send(); }, 'langs')),
         toggle(t('publicRoom'), st.public, v => { st.public = v; send(); }));
-      modal(t('gameSettings'), box, { cls: 'wide' });
+      if (Play.session.local) [...box.children].slice(-4).forEach(el => el.remove()); // tag/chat/public mean nothing offline
+      modal((readOnly ? '👁 ' : '✎ ') + t('gameSettings'), box, { cls: 'wide' });
+    },
+    /** Player list of the dropship (host: kick players, add / remove bots). */
+    lobbyPlayers() {
+      const box = document.createElement('div');
+      const draw = () => {
+        const v = Play.view, s = Play.session; if (!v || !s) return;
+        const isHost = v.host === v.you;
+        box.innerHTML = `<div class="note">${t('players')}: ${v.players.length}/${v.settings.maxPlayers}</div>`;
+        v.players.forEach(p => {
+          const row = document.createElement('div'); row.className = 'lp-row';
+          row.append(Avatar.portrait(44, { color: hex(p.color), hat: p.cos.hat, skin: p.cos.skin, visor: p.cos.visor }));
+          const n = document.createElement('div'); n.className = 'grow';
+          n.innerHTML = `${p.host ? '👑 ' : ''}${esc(p.name)}${p.bot ? ' <small>BOT</small>' : ''} <small>${t('level')} ${p.lvl || 1}</small>`;
+          row.append(n);
+          if (isHost && p.id !== v.you) { const k = document.createElement('button'); k.className = 'btn danger'; k.textContent = '✕'; k.onclick = () => { p.bot ? s.removeBot(p.id) : s.kick(p.id); setTimeout(draw, 250); }; row.append(k); }
+          box.append(row);
+        });
+        if (isHost) {
+          const bar = document.createElement('div'); bar.className = 'lh-btns';
+          bar.innerHTML = `<button class="btn" id="lp-add">${t('addBot')}</button><button class="btn" id="lp-rm">${t('removeBot')}</button>`;
+          bar.querySelector('#lp-add').onclick = () => { s.addBot(); setTimeout(draw, 250); };
+          bar.querySelector('#lp-rm').onclick = () => { s.removeBot(); setTimeout(draw, 250); };
+          box.append(bar);
+        }
+      };
+      draw();
+      modal('👥 ' + t('players'), box);
+    },
+    /** The CUSTOMIZE laptop: live preview + color / hat / skin / visor / pet, synced to everyone. */
+    wardrobe() {
+      const box = document.createElement('div'); box.className = 'wardrobe';
+      const cv = document.createElement('canvas'); cv.width = 440; cv.height = 520;
+      const right = document.createElement('div');
+      box.append(cv, right);
+      let raf = 0;
+      const loop = (now) => {
+        if (!cv.isConnected) return;
+        const c = cv.getContext('2d'), tt = now / 1000, p = P();
+        c.clearRect(0, 0, 440, 520);
+        c.fillStyle = 'rgba(79,240,255,0.18)'; c.beginPath(); c.ellipse(220, 430, 130, 26, 0, 0, 7); c.fill();
+        const dir = Math.sin(tt * 0.6) > 0 ? 1 : -1;
+        Avatar.drawPet(c, p.pet, 220 - dir * 130, 360, 2.6, tt, dir);
+        Avatar.draw(c, 220, 300, 3.8, { color: hex(p.color), hat: p.hat, skin: p.skin, visor: p.visor, dir, time: tt });
+        raf = requestAnimationFrame(loop);
+      };
+      const v = Play.view, used = new Set(v ? v.players.filter(p => p.id !== v.you).map(p => p.color) : []);
+      tabs(right, [['color', t('color')], ['hat', t('hats')], ['skin', t('skins')], ['visor', t('visors')], ['pet', t('pets')]], (id, tb) => {
+        const grid = document.createElement('div'); grid.className = 'items';
+        if (id === 'color') {
+          VBCore.COLORS.forEach(col => {
+            const b = document.createElement('button'); b.className = 'swatch' + (P().color === col.id ? ' sel' : '') + (used.has(col.id) ? ' taken' : '');
+            b.style.background = col.hex; b.title = col[LANG];
+            b.onclick = () => { if (used.has(col.id)) { Sfx.play('error'); return; } P().color = col.id; Store.save(); grid.querySelectorAll('.swatch').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); Sfx.play('click'); syncCosmetics(); };
+            grid.append(b);
+          });
+        } else {
+          Avatar.CATALOG.filter(i => i.type === id && P().owned.includes(i.id)).forEach(item => {
+            const b = itemCard(item, () => { P()[id] = item.id; Store.save(); Sfx.play('click'); syncCosmetics(); grid.querySelectorAll('.item-card').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); });
+            grid.append(b);
+          });
+        }
+        tb.append(grid);
+      });
+      modal('👕 ' + t('wardrobe'), box, { cls: 'wide', onClose: () => cancelAnimationFrame(raf) });
+      raf = requestAnimationFrame(loop);
     }
   };
   function pauseMenu() {
@@ -661,7 +646,7 @@ const UI = (() => {
     box.querySelector('#pz-leave').onclick = () => { m.close(); Play.leaveToMenu(); };
   }
 
-  return { init, go, showScreen, toast, modal, refreshTop, renderLobby, pauseMenu, restartLocal, current: () => screen, ACT };
+  return { init, go, showScreen, toast, modal, refreshTop, pauseMenu, restartLocal, current: () => screen, ACT };
 })();
 
 // ---------------------------------------------------------------- menu background
