@@ -383,3 +383,13 @@ SIDE PROJECT (2026-12-17, branch claude/magical-fermi-a7s1nm): void-betrayal/
     run: godot --path void-betrayal-godot -- --shot=/tmp/x.png --demo   (saves a screenshot and quits).
   * Next: phase 2 dropship UI (laptop wardrobe, ROOM SETTINGS, host START, countdown, reveal), then station, online, APK.
   بالعربي: بدأنا نسخة Godot. المرحلة 1 جاهزة (السفينة 3D والحركة والكاميرا).
+- 2026-12-17: Godot phase 2 pushed (commit 80f1d8d, [skip ci] -> no Android CI run, nothing to check there).
+  * Full local match: dropship (laptop = wardrobe, console = settings, host START) -> 5 s countdown -> reveal ->
+    original Aurora station (NOT a Skeld copy; user asked for "The Skeld", we kept our own map with the same mechanics):
+    tasks + minigames, kill/vent/report/emergency, meeting chat + voting + eject, fog of war, win/lose, back to dropship.
+  * Files: scripts/main.gd (game flow), hud.gd (all UI in code), bot_brain.gd, station_map.gd (A*, CELL 20, clearance 23),
+    minigame.gd, reveal.gd, sfx.gd (synth sounds), i18n.gd (AR/EN), assets/station.json + station/terminal/vent/emergency.glb.
+  * Dev flags: -- --shot=x.png --wait=S --auto=start|reveal|meeting|kill|end|traitor ; -- --sim (bots only, 6x, prints winner).
+  * Checks: --sim match ended (crew by tasks, with kills + meetings); screenshots of lobby/reveal/station/meeting/end OK.
+  * Next: sabotage + admin/cams, online multiplayer (Godot ENet/WebSocket, PC + phone), Android export.
+  بالعربي: المرحلة 2 جاهزة: بعد START في عد تنازلي وكشف دور وبعدين المحطة واللعب كامل مع بوتات.
