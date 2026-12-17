@@ -195,7 +195,12 @@ def build_station():
             w, h = dc['w'] * S, dc['h'] * S
             cx, cy = (dc['x'] + dc['w'] / 2) * S, -(dc['y'] + dc['h'] / 2) * S
             if dc.get('crate'):
-                M.crate(f'cr{k}', (cx, cy, 0), min(w, h), 0).name = f'cr{k}-col'
+                # low crates (1.0 m, below the 1.4 m player) with the full footprint, so nobody hides behind them
+                hc = 1.0; cm, cd = M.toon('crate', M.CRATE), M.toon('crateD', M.CRATE_D)
+                M.box(f'cr{k}-col', (cx, cy, hc / 2), (w, h, hc), cm, bevel=0.05)
+                M.box(f'cr{k}_lid', (cx, cy, hc - 0.03), (w * 1.02, h * 1.02, 0.08), cd, bevel=0.02)
+                for sgn in (-1, 1):
+                    M.box(f'cr{k}_strap{sgn}', (cx + sgn * w * 0.32, cy, hc / 2), (0.08, h * 1.03, hc), cd, bevel=0.01)
             elif min(dc['w'], dc['h']) < 45:
                 M.box(f'strip{k}', (cx, cy, 0.03), (w, h, 0.04), M.toon(f'dc{k}', col, flat=1.0 if dc.get('glow') else 0.28), bevel=0)
             else:

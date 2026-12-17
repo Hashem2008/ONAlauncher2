@@ -50,7 +50,7 @@ func _ready() -> void:
 	var hint := hud._label(_hint(), 16, Color(0.75, 0.8, 1))
 	hint.position = Vector2(16, H - 34)
 	box.add_child(hint)
-	var x := hud._button("✕", 20, Color(0.45, 0.1, 0.15), func(): hud.close_minigame())
+	var x := hud._button("✕", 20, Color(0.45, 0.1, 0.15), func(): if not done: hud.close_minigame())
 	x.position = Vector2(W - 54, 8)
 	box.add_child(x)
 	match _type():
@@ -86,6 +86,14 @@ func _process(delta: float) -> void:
 				r.p += r.v * delta
 				if r.p.x < -30: r.merge(_rock(), true)
 	box.queue_redraw()
+
+## Release anywhere (even outside the box) must stop hold / drag.
+func _input(e: InputEvent) -> void:
+	if (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed) or (e is InputEventScreenTouch and not e.pressed):
+		holding = false
+		if dragging:
+			dragging = false
+			if not done and card_x < W - 152: card_x = 30.0
 
 func _input_box(e: InputEvent) -> void:
 	if done: return
@@ -139,11 +147,18 @@ func _input_box(e: InputEvent) -> void:
 					if hits >= 10: _finish()
 
 func _finish() -> void:
+	if done: return
 	done = true
+	holding = false
+	dragging = false
 	SfxBank.play("task")
+	var cb := on_done
+	var h := hud
+	var me := self
+	# credit the task now; close shortly after (guarded: the minigame may be closed or replaced meanwhile)
+	if cb.is_valid(): cb.call()
 	get_tree().create_timer(0.5).timeout.connect(func():
-		on_done.call()
-		hud.close_minigame())
+		if is_instance_valid(me) and h.mini == me: h.close_minigame())
 
 func _draw_box() -> void:
 	box.draw_rect(Rect2(Vector2.ZERO, Vector2(W, H)), Color(0.13, 0.14, 0.22))

@@ -405,3 +405,19 @@ SIDE PROJECT (2026-12-17, branch claude/magical-fermi-a7s1nm): void-betrayal/
   Checked: --sim ends; room screenshots (--at=roomid flag) OK. User wants next: Among-Us-like settings/camera, map dims
   proportional per room (original design, NOT a Skeld copy), sounds "similar feel". Refused: importing the Skeld GLB (Innersloth IP).
   بالعربي: الغرف صارت فيها أجهزة وتفاصيل (18 قطعة من بلندر) وأرضيات وجدران مفصّلة.
+- 2026-12-18 (branch claude/magical-fermi-a7s1nm, [skip ci]): Godot step 1 + sounds + glitch pass.
+  * tools/validate_map.gd (godot --headless --path void-betrayal-godot -s tools/validate_map.gd): checks every task step,
+    vent, button, admin, cams, sabotage panel is on reachable floor and not under a prop. Now MAP CHECK: OK.
+  * station.json: admin -> (2150,1245), camsConsole -> (760,990) (were under props). Cargo crates in export_godot.py are
+    now 1.0 m tall with the full decor footprint (were cubes up to 2 m that hid the player); station.glb re-exported.
+  * Station camera closer: height 11, back 6.2, fov 38. --at=room spawns on the nearest free spot.
+  * sfx.gd rewritten (stronger synth sounds, cached, 14-player pool, fades, peak-normalized). New: play("sabotage"),
+    alarm_start()/alarm_stop(), "whoosh", "boom". main.gd: footsteps (play("step") every 0.34 s while walking), vote start = whoosh.
+  * Glitches: minigame hold/drag released outside box, _finish double-close guard, reveal bolts pruned,
+    bots could never press the emergency button (table radius) -> fixed in bot_brain.gd.
+  * Checks: 3x --sim ended (crew tasks, traitor kills, crew tasks); MAP CHECK OK. Old harmless headless error
+    'Parameter "material" is null' (dummy renderer) still printed.
+  * User asked to switch to the_skeld.glb / among_us_lobby.glb (Among Us rips) and delete Aurora: REFUSED (IP); Aurora stays.
+  * Next: room settings (step 3), sabotage + admin/cams (step 5, wire SfxBank alarm), hide HUD behind meeting/end overlay,
+    online, APK/EXE export.
+  بالعربي: فحص الماب صار OK، الصناديق أوطى، الكاميرا أقرب، أصوات جديدة أقوى، تصليح قلتشات، البوتات صارت تضغط زر الطوارئ.

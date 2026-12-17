@@ -197,6 +197,7 @@ func _process(delta: float) -> void:
 		s.p += s.v * delta
 		s.l -= delta
 	sparks = sparks.filter(func(s): return s.l > 0)
+	bolts = bolts.filter(func(b): return t - b.t < 0.3)
 	ov.queue_redraw()
 	if t >= DUR:
 		finished.emit()

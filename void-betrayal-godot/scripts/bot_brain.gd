@@ -102,12 +102,13 @@ func _think_crew() -> void:
 				return
 		# 2) saw a kill -> run to the emergency button
 		if witness >= 0 and me.emergencies > 0 and game.btn_cd <= 0.0:
-			if me.global_position.distance_to(game.map.button) < game.USE_DIST - 0.4:
+			# the button sits on a wide table (r 1.83 m): same reach rule as the player (main.gd uses d - 0.8)
+			if me.global_position.distance_to(game.map.button) - 0.8 < game.USE_DIST - 0.1:
 				game.call_emergency(me)
 				return
 			if mode != "button":
 				mode = "button"
-				go_to(game.map.button + Vector3(0, 0, 1.2))
+				go_to(game.map.button + Vector3(0, 0, 2.3))   # table edge, south side
 			return
 	# 3) tasks (ghost crew keep doing them)
 	if mode == "task" and work_task >= 0:

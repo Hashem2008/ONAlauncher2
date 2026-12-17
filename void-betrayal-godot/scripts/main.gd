@@ -212,8 +212,10 @@ func _lobby_camera() -> void:
 
 func _station_camera() -> void:
 	cam.bounds = Rect2(-100, -100, 400, 400)
-	cam.height = 12.0
-	cam.back = 8.0
+	# close top-down view like the genre: about one room across the screen, not the whole wing
+	cam.height = 11.0
+	cam.back = 6.2
+	cam.fov = 38.0
 	cam.snap()
 	cam.make_current()
 
@@ -523,7 +525,7 @@ func _tick_meeting(delta: float) -> void:
 		if meet.timer <= 0.0:
 			meet.stage = "vote"
 			meet.timer = float(settings.vote)
-			SfxBank.play("beep")
+			SfxBank.play("whoosh")
 	elif meet.stage == "vote":
 		var elapsed: float = settings.vote - meet.timer
 		for v in alive:
@@ -648,10 +650,25 @@ func _process(delta: float) -> void:
 	for a in ["use", "kill", "report", "vent"]:
 		if Input.is_action_just_pressed(a) and not busy: press_action(a)
 	_update_overlap()
+	_footsteps(delta)
 	match phase:
 		"lobby": _tick_lobby(delta)
 		"playing": _tick_playing(delta)
 		"meeting": _tick_meeting(delta)
+
+var _step_t := 0.0
+
+## soft footsteps for my own walking (metal floor)
+func _footsteps(delta: float) -> void:
+	if phase != "lobby" and phase != "playing":
+		return
+	if me.input_vec.length() < 0.1 or not me.alive:
+		_step_t = 0.0
+		return
+	_step_t -= delta
+	if _step_t <= 0.0:
+		_step_t = 0.34
+		SfxBank.play("step", -9.0)
 
 func _tick_lobby(delta: float) -> void:
 	if countdown >= 0.0:
@@ -683,7 +700,14 @@ func _tick_playing(delta: float) -> void:
 		_at_done = true
 		for r in map.rooms:
 			if r.id == args["at"]:
-				me.teleport(map.room_center(r))
+				var c := StationMap.to_px(map.room_center(r))
+				var best := map.room_center(r)
+				for k in 400:   # nearest free spot to the room centre (not inside crates/tables)
+					var q := c + Vector2(randf_range(-1, 1), randf_range(-1, 1)) * (20.0 + k)
+					if map.can_stand(q.x, q.y, 26) and not map.blocked(q.x, q.y, 30):
+						best = StationMap.to3(q.x, q.y)
+						break
+				me.teleport(best)
 				cam.snap()
 	btn_cd = maxf(0.0, btn_cd - delta)
 	var p := me.global_position
