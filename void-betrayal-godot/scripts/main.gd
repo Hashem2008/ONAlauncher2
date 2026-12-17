@@ -85,6 +85,7 @@ func _setup_input() -> void:
 
 func _build_station() -> void:
 	Toon.apply(station, 0.02)
+	StationLook.apply(station)
 	# walls also block sight (layer 2); tables/crates only block walking
 	for sb in station.find_children("*", "StaticBody3D", true, false):
 		var owner_name: String = sb.get_parent().name
@@ -101,6 +102,7 @@ func _build_station() -> void:
 		sb.add_child(cs)
 		sb.position = StationMap.to3(o.c.x, o.c.y) + Vector3(0, 0.6, 0)
 		station.add_child(sb)
+	_place_props()
 	var term := load("res://assets/models/terminal.glb") as PackedScene
 	for t in map.tasks:
 		for i in t.steps.size():
@@ -140,13 +142,46 @@ func _build_station() -> void:
 		station.add_child(l)
 		var lb := Label3D.new()
 		lb.text = r.ar if L.lang == "ar" else r.en
-		lb.font_size = 150
+		lb.font_size = 80
 		lb.pixel_size = 0.01
-		lb.modulate = Color(1, 1, 1, 0.22)
+		lb.modulate = Color(1, 1, 1, 0.12)
 		lb.outline_size = 0
 		lb.rotation_degrees = Vector3(-90, 0, 0)
 		lb.position = StationMap.to3(r.x + r.w / 2.0, r.y + r.h - 45) + Vector3(0, 0.04, 0)
 		station.add_child(lb)
+
+## Detailed props: replace the plain boxes / tables of the map and fill the rooms.
+func _place_props() -> void:
+	for k in StationProps.HIDE_BOX:
+		for nm in ["dc%d" % k, "dc%d-col" % k]:
+			var n := station.find_child(nm, true, false) as Node3D
+			if n: n.visible = false
+	for k in StationProps.HIDE_TABLE:
+		for nm in ["ttop%d" % k, "ttop%d-col" % k, "tleg%d" % k]:
+			var n := station.find_child(nm, true, false) as Node3D
+			if n: n.visible = false
+	var cache := {}
+	for e in StationProps.LIST:
+		var ps: PackedScene = cache.get(e[0])
+		if ps == null:
+			ps = load("res://assets/models/props/%s.glb" % e[0])
+			cache[e[0]] = ps
+		var n := ps.instantiate() as Node3D
+		station.add_child(n)
+		n.position = StationMap.to3(e[1], e[2])
+		n.rotation_degrees.y = e[3]
+		n.scale = Vector3.ONE * e[4]
+		Toon.apply(n, 0.016)
+		if e[5] > 0:
+			var sb := StaticBody3D.new()
+			sb.collision_layer = 1
+			var cs := CollisionShape3D.new()
+			var bx := BoxShape3D.new()
+			bx.size = Vector3(e[5] / 60.0, 1.2, e[6] / 60.0)
+			cs.shape = bx
+			sb.add_child(cs)
+			sb.position = n.position + Vector3(0, 0.6, 0)
+			station.add_child(sb)
 
 func _spawn(n: String, c: Color, local: bool) -> Voidling:
 	var v := Voidling.new()
@@ -177,8 +212,8 @@ func _lobby_camera() -> void:
 
 func _station_camera() -> void:
 	cam.bounds = Rect2(-100, -100, 400, 400)
-	cam.height = 9.0
-	cam.back = 7.2
+	cam.height = 12.0
+	cam.back = 8.0
 	cam.snap()
 	cam.make_current()
 
@@ -641,7 +676,15 @@ func _tick_lobby(delta: float) -> void:
 	hud.btn["use"].text = "👕\n" + L.t("customize") if near_laptop else "⚙\n" + L.t("edit")
 	hud.cd_label.text = ""
 
+var _at_done := false
+
 func _tick_playing(delta: float) -> void:
+	if args.has("at") and not _at_done:   # dev: --at=roomid jumps to that room
+		_at_done = true
+		for r in map.rooms:
+			if r.id == args["at"]:
+				me.teleport(map.room_center(r))
+				cam.snap()
 	btn_cd = maxf(0.0, btn_cd - delta)
 	var p := me.global_position
 	near = {}

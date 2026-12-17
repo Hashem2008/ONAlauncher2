@@ -34,6 +34,8 @@ func _init() -> void:
 			obstacles.append({"c": Vector2(d.x, d.y), "r": d.r})
 		elif d.get("crate", false) or min(d.w, d.h) >= 45:
 			obstacles.append({"rect": Rect2(d.x, d.y, d.w, d.h)})
+	for r in StationProps.solid_rects():
+		obstacles.append({"rect": r})
 	_build_nav()
 
 static func to3(px: float, py: float) -> Vector3:
