@@ -368,3 +368,11 @@ SIDE PROJECT (2026-12-17, branch claude/magical-fermi-a7s1nm): void-betrayal/
   meeting/vote/eject, online create + join by code + bots = no page errors.
 - Next if asked: more maps, server-side accounts (storage.js is the only persistence point).
 بالعربي: لعبة ويب منفصلة بمجلد void-betrayal، ما إلها علاقة بالانشر. تشغيل: npm install ثم npm start.
+- 2026-12-17 update (commit 84d52fb, [skip ci], so no Android CI run): Blender assets + dropship lobby + reveal.
+  * void-betrayal/blender/make_assets.py (bpy, Cycles + Freestyle) -> public/assets/*.png + lobby_layout.json.
+    Its numbers are copied into public/js/shared/map.js (VBMap.lobby); re-copy them if you re-render the lobby.
+  * Local and online both enter a walkable dropship first. START is host-only (server checks), 5 s countdown,
+    then a 7.5 s cinematic reveal (core `intro` blocks actions). The old DOM #screen-lobby was removed.
+  * Fixed: the bots' nav grid now uses 24 px clearance (they got stuck on a corridor seam near medlab).
+  * Checks: npm test ALL OK; Playwright local+online+phone = 0 errors; START is hidden for the guest.
+  بالعربي: صارت في سفينة انتظار قبل اللعب، وزر START للمضيف فقط، وكشف دور سينمائي، وصور من Blender.
