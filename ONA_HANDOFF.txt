@@ -399,3 +399,9 @@ SIDE PROJECT (2026-12-17, branch claude/magical-fermi-a7s1nm): void-betrayal/
   round decor colliders, vent landing, camera snap). Checked: --sim ended (crew by tasks), meeting/kill shots OK.
   User asked to put the Sketchfab "The Skeld" fan model in: NOT done (Among Us IP); we keep the original Aurora map.
   بالعربي: اختراق اللاعبين مع شفافية، شات وتصويت أحسن، وتصليح قلتشات. ماب Skeld ما انحط (حقوق Among Us).
+- 2026-12-17: Godot station graphics pass (commit f2378c1, [skip ci]): scripts/station_look.gd (procedural panel textures + normal maps
+  on floor/wall), void-betrayal/blender/props_v2.py -> assets/models/props/*.glb (18 original props), scripts/station_props.gd
+  (placement table per room, hides old boxes, extra solid rects for nav). Camera for station: height 12, back 8.
+  Checked: --sim ends; room screenshots (--at=roomid flag) OK. User wants next: Among-Us-like settings/camera, map dims
+  proportional per room (original design, NOT a Skeld copy), sounds "similar feel". Refused: importing the Skeld GLB (Innersloth IP).
+  بالعربي: الغرف صارت فيها أجهزة وتفاصيل (18 قطعة من بلندر) وأرضيات وجدران مفصّلة.
