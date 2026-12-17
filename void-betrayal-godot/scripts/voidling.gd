@@ -1,0 +1,121 @@
+## A Voidling (player or bot): flat movement in the dropship / station, walk animation,
+## name tag, colour. The local player reads input; bots wander on their own.
+class_name Voidling
+extends CharacterBody3D
+
+const SPEED := 3.4
+const MODEL := preload("res://assets/models/voidling.glb")
+
+@export var display_name := "Voidling"
+@export var color := Color(0.85, 0.2, 0.25)
+@export var is_local := false
+@export var is_bot := false
+## area bots may walk in (x/z rectangles on the floor)
+var walk_rects: Array[Rect2] = []
+
+var model: Node3D
+var legs: Array[Node3D] = []
+var walk_t := 0.0
+var face := 0.0
+var input_vec := Vector2.ZERO   # set by main.gd (keyboard + joystick) for the local player
+
+# bot brain
+var goal := Vector3.ZERO
+var has_goal := false
+var wait := 0.0
+var stuck_t := 0.0
+var last_pos := Vector3.ZERO
+
+func _ready() -> void:
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	var shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.36
+	cap.height = 1.4
+	shape.shape = cap
+	shape.position.y = 0.7
+	add_child(shape)
+	model = MODEL.instantiate()
+	add_child(model)
+	Toon.apply(model, 0.028)
+	set_color(color)
+	for n in ["LegL", "LegR"]:
+		var l := model.find_child(n, true, false) as Node3D
+		if l: legs.append(l)
+	var tag := Label3D.new()
+	tag.text = display_name
+	tag.position.y = 2.0
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.font_size = 56
+	tag.outline_size = 16
+	tag.pixel_size = 0.006
+	tag.modulate = Color(1, 0.89, 0.48) if is_local else Color.WHITE
+	tag.no_depth_test = true
+	add_child(tag)
+	face = 0.0
+	last_pos = global_position
+
+func set_color(c: Color) -> void:
+	color = c
+	if model:
+		Toon.tint(model, "Body", c)
+		Toon.tint(model, "BodyShade", c.darkened(0.35))
+
+func _physics_process(delta: float) -> void:
+	var dir := Vector3.ZERO
+	if is_local:
+		dir = Vector3(input_vec.x, 0, input_vec.y)
+	elif is_bot:
+		dir = _bot_dir(delta)
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	velocity = dir * SPEED * (0.6 if is_bot else 1.0)
+	move_and_slide()
+	global_position.y = 0.0
+	_animate(delta, dir)
+
+func _animate(delta: float, dir: Vector3) -> void:
+	var moving := dir.length() > 0.05
+	if moving:
+		face = lerp_angle(face, atan2(dir.x, dir.z), 1.0 - exp(-delta * 14.0))
+		walk_t += delta * 9.0
+	else:
+		walk_t = lerpf(walk_t, roundf(walk_t / PI) * PI, 1.0 - exp(-delta * 10.0))
+	model.rotation.y = face
+	var swing := sin(walk_t) * 0.6 if moving else sin(walk_t) * 0.6 * 0.3
+	if legs.size() == 2:
+		legs[0].rotation.x = swing
+		legs[1].rotation.x = -swing
+	# little bounce while walking, slow "breathing" while idle
+	var t := Time.get_ticks_msec() / 1000.0
+	model.position.y = absf(sin(walk_t)) * 0.06 if moving else sin(t * 2.2) * 0.012
+	model.scale = Vector3.ONE * (1.0 + (0.0 if moving else sin(t * 2.2) * 0.012))
+
+func _bot_dir(delta: float) -> Vector3:
+	if wait > 0.0:
+		wait -= delta
+		return Vector3.ZERO
+	if not has_goal:
+		goal = random_point()
+		has_goal = true
+		stuck_t = 0.0
+	var to := goal - global_position
+	to.y = 0
+	if to.length() < 0.25:
+		has_goal = false
+		wait = randf_range(1.0, 4.0)
+		return Vector3.ZERO
+	stuck_t += delta
+	if stuck_t > 0.8:   # bumped into something: pick another spot
+		if global_position.distance_to(last_pos) < 0.3:
+			has_goal = false
+			wait = randf_range(0.3, 1.2)
+		last_pos = global_position
+		stuck_t = 0.0
+	return to.normalized()
+
+func random_point() -> Vector3:
+	if walk_rects.is_empty():
+		return global_position
+	var r: Rect2 = walk_rects[randi() % walk_rects.size()]
+	return Vector3(randf_range(r.position.x, r.end.x), 0, randf_range(r.position.y, r.end.y))

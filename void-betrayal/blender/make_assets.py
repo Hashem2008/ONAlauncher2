@@ -60,12 +60,25 @@ def outlines(sc, thickness):
     ls.linestyle.thickness = thickness
 
 _mats = {}
+EXPORT = False   # True when export_godot.py builds glTF models (plain Principled BSDF, no shader tricks)
 def toon(name, rgb, flat=0.28, rough=0.45, metal=0.0, emit=0.0):
     """Cartoon material: diffuse/glossy mixed with a flat emission of the same colour.
     The flat part keeps colours readable and shadows soft (cel-like)."""
     key = (name, rgb)
     if key in _mats: return _mats[key]
     m = bpy.data.materials.new(name); m.use_nodes = True
+    if EXPORT:
+        # glTF only understands a Principled BSDF: glowing parts (flat >= 1) become emissive,
+        # the cel look + outlines are added in Godot (scripts/toon.gd)
+        b = m.node_tree.nodes.get('Principled BSDF')
+        b.inputs['Base Color'].default_value = (*rgb, 1)
+        b.inputs['Roughness'].default_value = rough
+        b.inputs['Metallic'].default_value = metal
+        if flat >= 1.0 or emit > 0:
+            b.inputs['Emission Color'].default_value = (*rgb, 1)
+            b.inputs['Emission Strength'].default_value = max(flat, emit)
+        _mats[key] = m
+        return m
     nt = m.node_tree; n = nt.nodes; l = nt.links
     n.clear()
     out = n.new('ShaderNodeOutputMaterial')
@@ -165,6 +178,11 @@ def console(loc):
 # ------------------------------------------------------------------ 1) the dropship lobby
 def build_lobby():
     sc = reset(); outlines(sc, 3.0)
+    crates = lobby_geometry()
+    finish_lobby(sc, crates)
+
+def lobby_geometry():
+    """All the dropship meshes (shared by the PNG render and the Godot glTF export)."""
     hull, hullD, panel, floor = toon('hull', HULL), toon('hullD', HULL_D), toon('panel', PANEL), toon('floor', FLOOR)
     # floor (x: -6..6, y: -3.6..3.4)
     # floor plates + yellow safety lines
@@ -215,6 +233,9 @@ def build_lobby():
     # cargo crates (obstacles)
     crates = [('crateA', (-3.9, -2.2, 0), 1.2, math.radians(25)), ('crateB', (4.0, -1.9, 0), 1.3, math.radians(-30)), ('crateC', (-4.4, -0.4, 0.36), 0.75, math.radians(10))]
     for n, p, s, r in crates: crate(n, p, s, r)
+    return crates
+
+def finish_lobby(sc, crates):
     # lighting: warm key + cool fill, nothing pitch dark
     sun(Euler((math.radians(50), math.radians(10), math.radians(-25))), 2.2)
     sun(Euler((math.radians(60), math.radians(-30), math.radians(140))), 0.8, (0.7, 0.8, 1))

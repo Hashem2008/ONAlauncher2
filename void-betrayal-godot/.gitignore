@@ -1,0 +1,6 @@
+# Godot cache / exports
+.godot/
+/android/
+*.apk
+*.aab
+export_presets.cfg
