@@ -101,6 +101,132 @@ def build_voidling():
     export('voidling.glb')
 
 
+# ------------------------------------------------------------------ the station (Aurora)
+S = 1 / 60.0   # 60 map pixels = 1 metre. Map pixel (px, py) -> Blender (px*S, -py*S) -> Godot (px*S, 0, py*S)
+STATION_JSON = os.path.join(OUT, '..', 'station.json')
+
+
+def hex_rgb(h, k=1.0):
+    h = h.lstrip('#')
+    return tuple(int(h[i:i + 2], 16) / 255 * k for i in (0, 2, 4))
+
+
+def build_station():
+    import json
+    M.reset()
+    d = json.load(open(STATION_JSON))
+    areas = d['rooms'] + d['corridors']
+    floor_c = M.toon('corridor', (0.3, 0.33, 0.4))
+    # floors: one slab per room (tinted with the room colour) and per corridor
+    for r in d['rooms']:
+        base = hex_rgb(r['c'])
+        tint = tuple(0.55 * b + 0.45 * f for b, f in zip(base, (0.42, 0.45, 0.52)))
+        M.box('floor_' + r['id'], ((r['x'] + r['w'] / 2) * S, -(r['y'] + r['h'] / 2) * S, -0.05), (r['w'] * S, r['h'] * S, 0.1), M.toon('f_' + r['id'], tint), bevel=0)
+        # floor plates (outlines draw the seams)
+        nx, ny = max(1, round(r['w'] / 100)), max(1, round(r['h'] / 100))
+        pw, ph = r['w'] / nx, r['h'] / ny
+        plate = M.toon('p_' + r['id'], tuple(min(1, c * 1.08) for c in tint))
+        for i in range(nx):
+            for j in range(ny):
+                M.box(f"pl_{r['id']}_{i}_{j}", ((r['x'] + pw * (i + 0.5)) * S, -(r['y'] + ph * (j + 0.5)) * S, 0.005), (pw * S - 0.08, ph * S - 0.08, 0.02), plate, bevel=0.01)
+    for i, c in enumerate(d['corridors']):
+        M.box(f'floor_c{i}', ((c['x'] + c['w'] / 2) * S, -(c['y'] + c['h'] / 2) * S, -0.06), (c['w'] * S, c['h'] * S, 0.1), floor_c, bevel=0)
+        stripe = M.toon('stripe', M.STRIPE, flat=0.8)
+        if c['w'] > c['h']:
+            M.box(f'cs{i}', ((c['x'] + c['w'] / 2) * S, -(c['y'] + c['h'] / 2) * S, 0.0), (c['w'] * S, 0.08, 0.01), stripe, bevel=0)
+        else:
+            M.box(f'cs{i}', ((c['x'] + c['w'] / 2) * S, -(c['y'] + c['h'] / 2) * S, 0.0), (0.08, c['h'] * S, 0.01), stripe, bevel=0)
+    # walls: walk a 25px grid, every open cell next to a closed one gets a wall on that side
+    G = 25
+    cols, rows = d['w'] // G + 2, d['h'] // G + 2
+    def inside(px, py):
+        return any(a['x'] <= px <= a['x'] + a['w'] and a['y'] <= py <= a['y'] + a['h'] for a in areas)
+    occ = [[inside(i * G + G / 2, j * G + G / 2) for i in range(cols)] for j in range(rows)]
+    def o(i, j): return 0 <= i < cols and 0 <= j < rows and occ[j][i]
+    tall, side, low = M.toon('wallTall', M.PANEL), M.toon('wallSide', M.HULL), M.toon('wallLow', M.HULL_D)
+    T = 0.3
+    # north walls (tall, you see their face), south walls (low so they never hide players), east/west (medium)
+    def runs(cells):
+        """merge consecutive cells into (start, end) runs"""
+        out, cur = [], None
+        for c in sorted(cells):
+            if cur and c == cur[1] + 1: cur[1] = c
+            else:
+                if cur: out.append(tuple(cur))
+                cur = [c, c]
+        if cur: out.append(tuple(cur))
+        return out
+    walls = []
+    for j in range(rows):
+        n = [i for i in range(cols) if o(i, j) and not o(i, j - 1)]
+        sth = [i for i in range(cols) if o(i, j) and not o(i, j + 1)]
+        for a, b in runs(n):
+            walls.append(('N', (a * G + (b + 1) * G) / 2, j * G, (b - a + 1) * G))
+        for a, b in runs(sth):
+            walls.append(('S', (a * G + (b + 1) * G) / 2, (j + 1) * G, (b - a + 1) * G))
+    for i in range(cols):
+        w_ = [j for j in range(rows) if o(i, j) and not o(i - 1, j)]
+        e_ = [j for j in range(rows) if o(i, j) and not o(i + 1, j)]
+        for a, b in runs(w_):
+            walls.append(('W', i * G, (a * G + (b + 1) * G) / 2, (b - a + 1) * G))
+        for a, b in runs(e_):
+            walls.append(('E', (i + 1) * G, (a * G + (b + 1) * G) / 2, (b - a + 1) * G))
+    for k, (kind, x, y, ln) in enumerate(walls):
+        if kind == 'N':
+            h = 2.2; M.box(f'wN{k}-col', (x * S, -y * S + T / 2, h / 2), (ln * S + T * 2, T, h), tall, bevel=0.03)
+            M.box(f'wNt{k}', (x * S, -y * S + T / 2 - 0.02, 1.9), (ln * S + T * 2, T + 0.04, 0.1), M.toon('neon', M.NEON, flat=2.5), bevel=0)
+        elif kind == 'S':
+            h = 0.45; M.box(f'wS{k}-col', (x * S, -y * S - T / 2, h / 2), (ln * S + T * 2, T, h), low, bevel=0.03)
+        else:
+            h = 1.1; sx = -T / 2 if kind == 'W' else T / 2
+            M.box(f'w{kind}{k}-col', (x * S + sx, -y * S, h / 2), (T, ln * S, h), side, bevel=0.03)
+    # decor -> props. Names ending in -col: Godot adds a static collider (walls also block vision)
+    for k, dc in enumerate(d['decor']):
+        col = hex_rgb(dc['c'])
+        if dc['t'] == 'circle':
+            r = dc['r'] * S
+            if dc.get('glow'):
+                M.cyl(f'core{k}', (dc['x'] * S, -dc['y'] * S, 0.35), r * 0.75, 0.7, M.toon(f'glow{k}', col, flat=1.6), verts=32)
+                M.cyl(f'coreb{k}-col', (dc['x'] * S, -dc['y'] * S, 0.08), r, 0.16, M.toon('hullD', M.HULL_D), verts=32)
+            else:
+                M.cyl(f'tleg{k}', (dc['x'] * S, -dc['y'] * S, 0.25), r * 0.25, 0.5, M.toon('hullD', M.HULL_D), verts=16)
+                M.cyl(f'ttop{k}-col', (dc['x'] * S, -dc['y'] * S, 0.55), r, 0.1, M.toon(f'tab{k}', tuple(c * 1.25 for c in col)), verts=40)
+        else:
+            w, h = dc['w'] * S, dc['h'] * S
+            cx, cy = (dc['x'] + dc['w'] / 2) * S, -(dc['y'] + dc['h'] / 2) * S
+            if dc.get('crate'):
+                M.crate(f'cr{k}', (cx, cy, 0), min(w, h), 0).name = f'cr{k}-col'
+            elif min(dc['w'], dc['h']) < 45:
+                M.box(f'strip{k}', (cx, cy, 0.03), (w, h, 0.04), M.toon(f'dc{k}', col, flat=1.0 if dc.get('glow') else 0.28), bevel=0)
+            else:
+                M.box(f'dc{k}-col', (cx, cy, 0.3), (w, h, 0.6), M.toon(f'dc{k}', col, flat=1.2 if dc.get('glow') else 0.28), bevel=0.05)
+    export('station.glb')
+
+
+def build_props():
+    """Small props placed by Godot: task terminal, vent, emergency button."""
+    M.reset()
+    dark, light = M.toon('conD', M.HULL_D), M.toon('conL', M.PANEL)
+    M.box('term_base', (0, 0, 0.4), (0.55, 0.4, 0.8), dark, bevel=0.05)
+    M.box('term_top', (0, -0.04, 0.86), (0.62, 0.46, 0.12), light, rot=(math.radians(-25), 0, 0), bevel=0.03)
+    M.box('term_screen', (0, -0.06, 0.93), (0.46, 0.3, 0.02), M.toon('Screen', M.SCREEN, flat=1.4), rot=(math.radians(-25), 0, 0), bevel=0)
+    export('terminal.glb')
+    M.reset()
+    M.box('vent_frame', (0, 0, 0.02), (0.85, 0.55, 0.04), M.toon('ventF', (0.42, 0.45, 0.55)), bevel=0.02)
+    M.box('vent_hole', (0, 0, 0.03), (0.7, 0.42, 0.03), M.toon('ventH', (0.05, 0.05, 0.08)), bevel=0)
+    for i in range(5):
+        M.box(f'vent_bar{i}', (-0.26 + i * 0.13, 0, 0.05), (0.05, 0.42, 0.03), M.toon('ventB', (0.5, 0.53, 0.62)), bevel=0)
+    export('vent.glb')
+    M.reset()
+    M.cyl('btn_base', (0, 0, 0.45), 0.45, 0.9, M.toon('hullD', M.HULL_D), verts=40)
+    M.cyl('btn_ring', (0, 0, 0.92), 0.4, 0.06, M.toon('panel', M.PANEL), verts=40)
+    M.cyl('btn_glass', (0, 0, 1.0), 0.3, 0.14, M.toon('Glass', (0.6, 0.85, 1.0), rough=0.05), verts=40)
+    M.cyl('btn_red', (0, 0, 0.98), 0.2, 0.14, M.toon('Red', (1.0, 0.15, 0.2), flat=1.2), verts=32)
+    export('emergency.glb')
+
+
 if __name__ == '__main__':
-    build_dropship()
-    build_voidling()
+    only = next((a.split('=')[1].split(',') for a in sys.argv if a.startswith('--only=')), None)
+    for name, fn in (('dropship', build_dropship), ('voidling', build_voidling), ('station', build_station), ('props', build_props)):
+        if not only or name in only:
+            fn()

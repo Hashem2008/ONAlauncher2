@@ -25,3 +25,10 @@ func _process(delta: float) -> void:
 		return
 	global_position = global_position.lerp(_wanted(), 1.0 - exp(-delta * smooth))
 	look_at(global_position + Vector3(0, -height, -back))
+
+## jump straight to the wanted spot (after teleports / map changes)
+func snap() -> void:
+	if not target:
+		return
+	global_position = _wanted()
+	look_at(global_position + Vector3(0, -height, -back))

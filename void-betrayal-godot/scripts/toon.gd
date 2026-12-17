@@ -42,3 +42,16 @@ static func tint(root: Node, mat_name: String, color: Color) -> void:
 				m.albedo_color = color
 	for c in root.get_children():
 		tint(c, mat_name, color)
+
+## Make a model see-through (ghosts): alpha blending, no outline.
+static func ghost(root: Node, alpha: float) -> void:
+	if root is MeshInstance3D:
+		var mi := root as MeshInstance3D
+		for i in mi.get_surface_override_material_count():
+			var m := mi.get_surface_override_material(i) as BaseMaterial3D
+			if m:
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				m.albedo_color.a = alpha
+				m.next_pass = null
+	for c in root.get_children():
+		ghost(c, alpha)

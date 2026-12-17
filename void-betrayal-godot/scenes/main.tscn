@@ -1,9 +1,9 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://assets/models/dropship.glb" id="2_ship"]
 [ext_resource type="Script" path="res://scripts/follow_camera.gd" id="3_cam"]
-[ext_resource type="Script" path="res://scripts/joystick.gd" id="4_joy"]
+[ext_resource type="PackedScene" path="res://assets/models/station.glb" id="4_station"]
 
 [sub_resource type="Environment" id="Env_1"]
 background_mode = 1
@@ -17,17 +17,6 @@ glow_enabled = true
 glow_intensity = 0.7
 glow_bloom = 0.04
 glow_hdr_threshold = 0.95
-
-[sub_resource type="LabelSettings" id="Title_1"]
-font_size = 26
-outline_size = 8
-outline_color = Color(0, 0, 0, 1)
-font_color = Color(0.37, 0.95, 1, 1)
-
-[sub_resource type="LabelSettings" id="Hint_1"]
-font_size = 18
-outline_size = 6
-outline_color = Color(0, 0, 0, 1)
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -43,25 +32,29 @@ shadow_enabled = true
 shadow_bias = 0.04
 directional_shadow_max_distance = 30.0
 
-[node name="WarmLight" type="OmniLight3D" parent="."]
+[node name="Lobby" type="Node3D" parent="."]
+
+[node name="WarmLight" type="OmniLight3D" parent="Lobby"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 0.4)
 light_color = Color(1, 0.85, 0.62, 1)
 light_energy = 0.9
 omni_range = 8.0
 
-[node name="NeonL" type="OmniLight3D" parent="."]
+[node name="NeonL" type="OmniLight3D" parent="Lobby"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5, 2.4, 0)
 light_color = Color(0.3, 0.9, 1, 1)
 light_energy = 0.9
 omni_range = 4.5
 
-[node name="NeonR" type="OmniLight3D" parent="."]
+[node name="NeonR" type="OmniLight3D" parent="Lobby"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 2.4, 0)
 light_color = Color(0.3, 0.9, 1, 1)
 light_energy = 0.9
 omni_range = 4.5
 
-[node name="Dropship" parent="." instance=ExtResource("2_ship")]
+[node name="Dropship" parent="Lobby" instance=ExtResource("2_ship")]
+
+[node name="Station" parent="." instance=ExtResource("4_station")]
 
 [node name="Players" type="Node3D" parent="."]
 
@@ -69,30 +62,3 @@ omni_range = 4.5
 transform = Transform3D(1, 0, 0, 0, 0.53, 0.848, 0, -0.848, 0.53, 0, 8.5, 5.8)
 script = ExtResource("3_cam")
 
-[node name="HUD" type="CanvasLayer" parent="."]
-
-[node name="Title" type="Label" parent="HUD"]
-offset_left = 20.0
-offset_top = 14.0
-offset_right = 420.0
-offset_bottom = 50.0
-text = "VOID BETRAYAL  •  DROPSHIP"
-label_settings = SubResource("Title_1")
-
-[node name="Hint" type="Label" parent="HUD"]
-anchors_preset = 2
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 20.0
-offset_top = -44.0
-offset_right = 320.0
-offset_bottom = -14.0
-label_settings = SubResource("Hint_1")
-
-[node name="Joystick" type="Control" parent="HUD"]
-layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-mouse_filter = 2
-script = ExtResource("4_joy")
