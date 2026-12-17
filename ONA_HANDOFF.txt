@@ -376,3 +376,10 @@ SIDE PROJECT (2026-12-17, branch claude/magical-fermi-a7s1nm): void-betrayal/
   * Fixed: the bots' nav grid now uses 24 px clearance (they got stuck on a corridor seam near medlab).
   * Checks: npm test ALL OK; Playwright local+online+phone = 0 errors; START is hidden for the guest.
   بالعربي: صارت في سفينة انتظار قبل اللعب، وزر START للمضيف فقط، وكشف دور سينمائي، وصور من Blender.
+- 2026-12-17: Godot 4.8 version started in void-betrayal-godot/ (user has Godot 4.8 on Windows, wants PC + phone online).
+  * Phase 1 done: 3D dropship + Voidling from Blender (void-betrayal/blender/export_godot.py -> assets/models/*.glb),
+    toon look (scripts/toon.gd + shaders/outline.gdshader), follow camera, WASD/joystick, wandering bots.
+  * Test here: Godot 4.8 linux binary + xvfb-run + mesa lavapipe (apt mesa-vulkan-drivers) renders the Mobile renderer;
+    run: godot --path void-betrayal-godot -- --shot=/tmp/x.png --demo   (saves a screenshot and quits).
+  * Next: phase 2 dropship UI (laptop wardrobe, ROOM SETTINGS, host START, countdown, reveal), then station, online, APK.
+  بالعربي: بدأنا نسخة Godot. المرحلة 1 جاهزة (السفينة 3D والحركة والكاميرا).
