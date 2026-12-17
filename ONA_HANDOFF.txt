@@ -393,3 +393,9 @@ SIDE PROJECT (2026-12-17, branch claude/magical-fermi-a7s1nm): void-betrayal/
   * Checks: --sim match ended (crew by tasks, with kills + meetings); screenshots of lobby/reveal/station/meeting/end OK.
   * Next: sabotage + admin/cams, online multiplayer (Godot ENet/WebSocket, PC + phone), Android export.
   بالعربي: المرحلة 2 جاهزة: بعد START في عد تنازلي وكشف دور وبعدين المحطة واللعب كامل مع بوتات.
+- 2026-12-17: Godot update (commit c37543f, [skip ci] -> no Android CI run): players walk through each other and turn
+  see-through when overlapping (voidling.gd set_overlap), physics interpolation on, new meeting UI (hud.gd: chat
+  bubbles, typing, quick chat, 2-step votes, vote dots), bots react to chat, glitch fixes (kill cd during reveal,
+  round decor colliders, vent landing, camera snap). Checked: --sim ended (crew by tasks), meeting/kill shots OK.
+  User asked to put the Sketchfab "The Skeld" fan model in: NOT done (Among Us IP); we keep the original Aurora map.
+  بالعربي: اختراق اللاعبين مع شفافية، شات وتصويت أحسن، وتصليح قلتشات. ماب Skeld ما انحط (حقوق Among Us).
