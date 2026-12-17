@@ -16,7 +16,7 @@ var right_cols: Array = []
 var links := {}
 var pick := -1
 # card
-var card_x := 0.0
+var card_x := 30.0
 var dragging := false
 # asteroids
 var rocks: Array = []

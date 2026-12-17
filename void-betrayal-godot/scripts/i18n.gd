@@ -25,6 +25,7 @@ const T := {
 		"manifold": "فتح المشعب", "garbage": "إفراغ النفايات", "align": "ضبط المحرك", "chart": "رسم المسار", "shields": "تفعيل الدروع",
 		"hold": "اضغط مطولاً", "drag_card": "اسحب البطاقة لآخرها", "connect": "اضغط سلكاً ثم نفس لونه", "shoot": "اضغط على النيازك",
 		"cool": "انتظر", "starting": "تبدأ خلال",
+		"type_msg": "اكتب رسالة...", "qc_where": "أين؟", "qc_sus": "مشبوه!", "qc_skip": "لنتخطَّ", "qc_safe": "أنا بريء", "i_voted": "صوّت",
 	},
 	"en": {
 		"title": "VOID BETRAYAL", "dropship": "DROPSHIP", "room_settings": "ROOM SETTINGS",
@@ -46,6 +47,7 @@ const T := {
 		"manifold": "Unlock Manifold", "garbage": "Empty Garbage", "align": "Align Engine", "chart": "Chart Course", "shields": "Prime Shields",
 		"hold": "Hold the button", "drag_card": "Drag the card to the end", "connect": "Tap a wire, then the same colour", "shoot": "Tap the asteroids",
 		"cool": "Wait", "starting": "Starting in",
+		"type_msg": "Type a message...", "qc_where": "Where?", "qc_sus": "Sus!", "qc_skip": "Let's skip", "qc_safe": "I'm innocent", "i_voted": "VOTED",
 	},
 }
 

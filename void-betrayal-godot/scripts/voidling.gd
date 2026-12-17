@@ -75,6 +75,33 @@ func set_color(c: Color) -> void:
 		Toon.tint(model, "Body", c)
 		Toon.tint(model, "BodyShade", c.darkened(0.35))
 
+## See-through while overlapping another player (players never block each other).
+var fade := 1.0
+var _fade_target := 1.0
+
+func set_overlap(on: bool) -> void:
+	_fade_target = 0.4 if on else 1.0
+
+func _apply_fade(a: float) -> void:
+	fade = a
+	_fade_walk(model, a)
+	tag.modulate.a = 0.6 if not alive else maxf(a, 0.7)
+
+func _fade_walk(n: Node, a: float) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.get_surface_override_material_count():
+			var m := mi.get_surface_override_material(i) as BaseMaterial3D
+			if not m: continue
+			if not m.has_meta("outline"): m.set_meta("outline", m.next_pass)
+			var base_a: float = 0.45 if not alive else 1.0
+			var aa := base_a * a
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if aa < 0.99 else BaseMaterial3D.TRANSPARENCY_DISABLED
+			m.albedo_color.a = aa
+			m.next_pass = null if aa < 0.99 else m.get_meta("outline")
+	for c in n.get_children():
+		_fade_walk(c, a)
+
 func set_name_color(c: Color) -> void:
 	tag.modulate = c
 
@@ -86,6 +113,8 @@ func become_ghost() -> void:
 
 func revive() -> void:
 	alive = true
+	fade = 1.0
+	_fade_target = 1.0
 	collision_mask = 1
 	model.queue_free()
 	model = MODEL.instantiate()
@@ -100,12 +129,14 @@ func revive() -> void:
 
 func teleport(p: Vector3) -> void:
 	global_position = p
+	reset_physics_interpolation()
 	velocity = Vector3.ZERO
 	if brain: brain.reset()
 	has_goal = false
 
 func _physics_process(delta: float) -> void:
-	kill_cd = maxf(0.0, kill_cd - delta)
+	if not frozen and in_station:
+		kill_cd = maxf(0.0, kill_cd - delta)
 	var dir := Vector3.ZERO
 	if not frozen:
 		if is_local:
@@ -119,6 +150,8 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	global_position.y = 0.0
 	_animate(delta, dir)
+	if alive and absf(fade - _fade_target) > 0.01:
+		_apply_fade(move_toward(fade, _fade_target, delta * 4.0))
 
 func _animate(delta: float, dir: Vector3) -> void:
 	var moving := dir.length() > 0.05

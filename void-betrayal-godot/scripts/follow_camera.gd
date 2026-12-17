@@ -15,7 +15,7 @@ func _ready() -> void:
 		look_at(global_position + Vector3(0, -height, -back))
 
 func _wanted() -> Vector3:
-	var p := target.global_position
+	var p := target.get_global_transform_interpolated().origin
 	p.x = clampf(p.x, bounds.position.x, bounds.end.x)
 	p.z = clampf(p.z, bounds.position.y, bounds.end.y)
 	return p + Vector3(0, height, back)
@@ -31,4 +31,5 @@ func snap() -> void:
 	if not target:
 		return
 	global_position = _wanted()
+	reset_physics_interpolation()
 	look_at(global_position + Vector3(0, -height, -back))

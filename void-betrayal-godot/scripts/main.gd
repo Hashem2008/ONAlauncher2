@@ -89,6 +89,18 @@ func _build_station() -> void:
 	for sb in station.find_children("*", "StaticBody3D", true, false):
 		var owner_name: String = sb.get_parent().name
 		sb.collision_layer = 3 if owner_name.begins_with("w") else 1
+	for o in map.obstacles:
+		if not o.has("c"): continue
+		var sb := StaticBody3D.new()
+		sb.collision_layer = 1
+		var cs := CollisionShape3D.new()
+		var cy := CylinderShape3D.new()
+		cy.radius = o.r / 60.0
+		cy.height = 1.2
+		cs.shape = cy
+		sb.add_child(cs)
+		sb.position = StationMap.to3(o.c.x, o.c.y) + Vector3(0, 0.6, 0)
+		station.add_child(sb)
 	var term := load("res://assets/models/terminal.glb") as PackedScene
 	for t in map.tasks:
 		for i in t.steps.size():
@@ -252,6 +264,7 @@ func _start_match() -> void:
 			v.brain.reset()
 			v.brain.witness = -1
 	_gather_at_button()
+	cam.snap()
 	btn_cd = 15.0
 	# traitors see each other's names in red
 	for v in players:
@@ -321,7 +334,7 @@ func do_kill(k: Voidling, v: Voidling) -> void:
 	if k.global_position.distance_to(v.global_position) > KILL_DIST + 0.3: return
 	var at := v.global_position
 	v.become_ghost()
-	k.global_position = at
+	k.teleport(at)
 	k.kill_cd = settings.kill_cd
 	_add_body(v, at)
 	# bots who saw it remember the killer
@@ -373,7 +386,15 @@ func do_vent(v: Voidling, vent: Dictionary) -> void:
 	if v.role != "traitor" or not v.alive: return
 	var to: String = vent.links[randi() % vent.links.size()]
 	var t: Dictionary = map.vent_by_id[to]
-	v.teleport(StationMap.to3(t.x, t.y) + Vector3(0, 0, 0.6))
+	var dst := StationMap.to3(t.x, t.y)
+	# arrive on the open side of the vent (some vents sit next to a wall)
+	var best := dst + Vector3(0, 0, 0.6)
+	for o in [Vector3(0, 0, 0.6), Vector3(-0.6, 0, 0.3), Vector3(0.6, 0, 0.3), Vector3(0, 0, -0.6)]:
+		var q := StationMap.to_px(dst + o)
+		if map.can_stand(q.x, q.y, 22) and not map.blocked(q.x, q.y, 22):
+			best = dst + o
+			break
+	v.teleport(best)
 	if v == me or can_see(me.global_position, v.global_position, vision(me)): SfxBank.play("vent")
 
 # ------------------------------------------------------------------ meetings
@@ -388,13 +409,14 @@ func _start_meeting(caller: Voidling, body: Dictionary) -> void:
 	for v in players:
 		v.frozen = true
 	_gather_at_button()
+	cam.snap()
 	var people: Array = []
 	for v in players:
 		people.append({"pid": v.pid, "name": v.display_name, "color": v.color, "alive": v.alive})
 	var header: String = ("☠ " + L.t("body_reported") + " — " + body.name) if body.size() else ("🚨 " + L.t("emergency"))
 	header += "  •  " + caller.display_name
-	meet = {"stage": "discuss", "timer": float(settings.discuss), "votes": {}, "results": {}, "bot_at": {}}
-	hud.show_meeting(header, people, me.alive, func(pid): _cast_vote(me, pid))
+	meet = {"stage": "discuss", "timer": float(settings.discuss), "votes": {}, "results": {}, "bot_at": {}, "accuse": {}}
+	hud.show_meeting(header, people, me.alive, func(pid): _cast_vote(me, pid), _player_chat)
 	# bots decide when they vote and what they say
 	for v in players:
 		if v.brain and v.alive:
@@ -414,6 +436,29 @@ func _bot_talk(v: Voidling) -> void:
 		line = (lines_ar if L.lang == "ar" else lines_en)[randi() % 6]
 	hud.meeting_chat(v.display_name, v.color, line)
 
+## Your chat line: naming a player makes the bots suspicious of them; someone answers.
+func _player_chat(text: String) -> void:
+	if phase != "meeting": return
+	hud.meeting_chat(me.display_name, me.color, text)
+	var named: Voidling = null
+	for p in players:
+		if p != me and p.alive and text.to_lower().contains(p.display_name.to_lower()): named = p
+	if named:
+		meet.accuse[named.pid] = meet.accuse.get(named.pid, 0) + 1
+	var talkers := players.filter(func(p): return p.brain and p.alive)
+	if talkers.is_empty(): return
+	var b: Voidling = talkers.pick_random()
+	await get_tree().create_timer(randf_range(1.0, 2.5)).timeout
+	if phase != "meeting": return
+	var line := ""
+	if named == b:
+		line = "مش أنا! كنت أعمل مهامي" if L.lang == "ar" else "Not me! I was doing tasks"
+	elif named:
+		line = ("ممكن، %s كان غريب" if L.lang == "ar" else "Maybe, %s was acting weird") % named.display_name
+	else:
+		line = (["ما شفت شي", "تمام", "مين نصوت؟"] if L.lang == "ar" else ["Didn't see anything", "OK", "Who do we vote?"]).pick_random()
+	hud.meeting_chat(b.display_name, b.color, line)
+
 func _cast_vote(v: Voidling, target: int) -> void:
 	if phase != "meeting" or meet.stage != "vote" or not v.alive or meet.votes.has(v.pid): return
 	meet.votes[v.pid] = target
@@ -426,6 +471,10 @@ func _bot_vote(v: Voidling) -> int:
 		return crew[randi() % crew.size()].pid if crew.size() and randf() < 0.45 else -1
 	if v.brain.witness >= 0 and players.any(func(p): return p.pid == v.brain.witness and p.alive):
 		return v.brain.witness
+	# what the players said in chat
+	for pid in meet.accuse:
+		if pid != v.pid and players.any(func(p): return p.pid == pid and p.alive) and randf() < 0.45:
+			return pid
 	# follow a witness's accusation sometimes
 	for o in players:
 		if o.brain and o.alive and o.brain.witness >= 0 and randf() < 0.6:
@@ -465,7 +514,7 @@ func _tick_meeting(delta: float) -> void:
 	var st := ""
 	if meet.stage == "discuss": st = L.t("discuss") + ": %ds" % ceili(meet.timer)
 	elif meet.stage == "vote": st = L.t("voting") + ": %ds" % ceili(meet.timer)
-	hud.update_meeting(st, meet.votes.keys(), me.alive and meet.stage == "vote" and not meet.votes.has(me.pid), meet.results)
+	hud.update_meeting(st, meet.votes, me.alive and meet.stage == "vote" and not meet.votes.has(me.pid), meet.stage == "result")
 
 func _eject(pid: int) -> void:
 	phase = "eject"
@@ -563,6 +612,7 @@ func _process(delta: float) -> void:
 	me.input_vec = Vector2.ZERO if busy else v.limit_length(1.0)
 	for a in ["use", "kill", "report", "vent"]:
 		if Input.is_action_just_pressed(a) and not busy: press_action(a)
+	_update_overlap()
 	match phase:
 		"lobby": _tick_lobby(delta)
 		"playing": _tick_playing(delta)
@@ -611,7 +661,7 @@ func _tick_playing(delta: float) -> void:
 			if not t.done:
 				uses.append({"kind": "task", "i": i, "d": p.distance_to(map.step_pos(t.id, t.step))})
 	if me.alive:
-		uses.append({"kind": "button", "d": p.distance_to(map.button)})
+		uses.append({"kind": "button", "d": p.distance_to(map.button) - 0.8})   # the button sits on a big table
 		for b in bodies:
 			if p.distance_to(b.pos) < REPORT_DIST and can_see(p, b.pos, vision(me)): near.body = b
 		if me.role == "traitor":
@@ -663,6 +713,17 @@ func _tick_playing(delta: float) -> void:
 	var c := cam.unproject_position(p + Vector3(0, 0.6, 0))
 	var edge := cam.unproject_position(p + Vector3(vision(me), 0.6, 0))
 	hud.set_fog(c / vp, absf(edge.x - c.x) / vp.y, vp.x / vp.y, me.alive)
+
+## Players walk through each other; whoever overlaps someone turns see-through.
+func _update_overlap() -> void:
+	for a in players:
+		var hit := false
+		if a.alive and a.visible:
+			for b in players:
+				if b != a and b.alive and b.visible and a.global_position.distance_to(b.global_position) < 0.75:
+					hit = true
+					break
+		a.set_overlap(hit)
 
 # ------------------------------------------------------------------ dev helpers
 func _take_shot(path: String) -> void:
